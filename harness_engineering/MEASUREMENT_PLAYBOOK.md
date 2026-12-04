@@ -55,8 +55,21 @@ Do the stages in order. Skip a stage only when `STATE.md` holds a `validated-mea
 3. Measure punch out. Take frequency against gain inside the allowed range. The ceiling is the highest gain before a repeatable shift. If the onset is not resolved, use a lower validated ceiling. Never state a maximum you did not measure.
 4. Find the qubit. Start with a higher drive gain to locate the line, then lower it to the smallest gain that gives a repeatable resolved line. Zoom the sweep so several points sit on the line. Record FWHM, fit error, drive gain, reps, rounds and time taken. If no line is found, check the list under Recovery before raising drive or averaging.
 5. Calibrate Rabi at the measured frequency. Tune sigma, find the pi amplitude. Run it again after any change of frequency or sigma.
-6. Optimise SSF. First run `python tools/estimate_ssf.py --ssf <percent> --gain <DAC> --length <us>` with the last measured contrast. If it says the gate is far out of reach inside the ceiling, do not start. Tell the user. It is a rough estimate, so a close call is still worth one attempt.
-   Otherwise alternate a length sweep (shortest length on the plateau) with a 2D sweep of gain against frequency offset at that length. Stay at or below the punch out ceiling. Confirm the chosen point with independent repeats so that noise is not selected.
+6. Optimise SSF while limiting T1 decay during readout (user, 3 Dec 2026).
+   Use a recent paired T1 at the same bias. Use the shorter credible T1 for planning.
+   For each trial length t, record t/T1 and the estimated excited-state loss
+   1 - exp(-t/T1). This uses free relaxation; survival under the drive needs a separate measurement.
+   Run `python tools/estimate_ssf.py --ssf <percent> --gain <DAC> --length <us> --t1-us <us>`.
+   With a user-specified loss budget, add `--max-decay-pct <percent>` and limit the sweep
+   to pulse lengths within it, rounding down to a supported duration. Never assume a budget.
+   If the SSF gate is far out of reach within the limits, do not start. Tell the user.
+   The estimate is rough, so a close call is worth a measured pass.
+   If T1 is missing or unreliable, measure it before selecting a long operating pulse.
+   Start short. Alternate a 2D tone and gain sweep within the authorized range with length checks.
+   Compare short candidates and the longer contrast maximum with independent repeats.
+   Prefer the shortest pulse on the contrast plateau. Report contrast, duration and estimated
+   loss together when a longer pulse buys contrast. Keep a high-loss point as a benchmark.
+   Recheck the tradeoff after measuring T1 at the selected settings. The SSF gate still applies.
 7. Propagate. Write validated readout offset, gain, length, qubit frequency, sigma and pi amplitude into the shared config and into the top-of-script values of every active script that overrides them. Report file and key, old to new, unit, row, bias, evidence path, and what must be measured again.
 8. Cut acquisition time. First for res spec, then for each stage, compare lower reps and rounds with a reliable reference by repeats, fit error and time. Fix the tolerance before choosing. Keep the fastest setting that stays reliable.
 9. Measure T1, then set the relaxation delay from it. Then T2R and T2E with the sampling gate. Before the run, `python tools/check_config_rules.py --t1 "M1=<us>,M2=<us>"` shows offline whether the sweep settings meet the sampling and relaxation gates. If there is no fringe, write why the gate does not apply. Never make up a frequency.

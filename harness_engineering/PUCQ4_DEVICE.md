@@ -32,7 +32,7 @@ Always name a qubit with all three of row, index and physical number.
 - Both Yokogawas away from zero at the same time has never been verified.
 - Yoko serial numbers are 90Z114063 (Yoko 3) and 90Z114062 (Yoko 4). Check them before a run.
 - Bias is chosen with `YOKO3_CURRENT_MA` and `YOKO4_CURRENT_MA` near the top of `round_robin_benchmark.py`, or with the environment variables `PUCQ4_YOKO3_CURRENT_MA` and `PUCQ4_YOKO4_CURRENT_MA`. `set_yoko_bias` sets, verifies and returns both sources to zero and off.
-- Calibration per bias lives in `system_config.PUCQ4_FLUX_PULSE_CALIBRATION` (9 currents times 2 qubits). Key new entries by physical line and current with units. Never overwrite the zero current lists with a biased value.
+- The single-line calibration tables assume the other line is parked. For mixed bias use `system_config.get_pucq4_flux_calibration`. Key new entries by physical line and current with units. Never overwrite the zero current lists with a biased value.
 
 ## RF chain
 
@@ -62,7 +62,7 @@ The gates in `MEASUREMENT_PLAYBOOK.md` always apply. These are the tighter PUCQ4
 
 ## Reports and decks
 
-- Keep one reusable PowerPoint in `pucq4_run_started_Aug_3/PUCQ4/pucq4_first_light` below the data root. That is the old run folder. The newest deck there is `PUCQ4_zero_bias_20261124.pptx`. Backups go only into `_PowerPoint_archive`.
+- Keep one reusable PowerPoint in `pucq4_run_started_Aug_3/PUCQ4/pucq4_first_light` below the data root. That is the old run folder. The current deck is `PUCQ4_optimized_readout_20261202.pptx`. Backups go only into `_PowerPoint_archive`.
 - First slide is the zero current device map table. One line per row with physical qubit, row and index, resonator frequency, qubit frequency, T1, T2R and T2E, with units.
 - After a Yoko characterisation add the matching current sweep table for the two flux tunable qubits. Show FWHM with actual current, qspec gain and pulse length.
 - Fill tables only from validated results. A field that is unknown or below a gate stays visibly unknown or marked.

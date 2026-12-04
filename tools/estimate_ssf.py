@@ -13,13 +13,13 @@ square root of the readout length. Then
 which is what the histogram contrast in section_005_single_shot_ge.py gives
 for two equal Gaussian clouds.
 
-It ignores T1 decay during readout, a changed readout frequency, and any
-nonlinear response of the resonator at high power. So it is an estimate, never
-a measurement. If a measured contrast is far below the estimate, something
-other than gain and length changed.
+The contrast model omits relaxation, frequency changes and nonlinear resonator
+response. With a measured T1, the tool separately estimates free-relaxation
+loss over the pulse. State survival under drive requires a separate measurement.
 
     python tools/estimate_ssf.py --ssf 77.4 --gain 0.90 --length 6 --new-gain 0.25 --new-length 8
     python tools/estimate_ssf.py --ssf 31.3 --gain 0.25 --length 8 --target 50
+    python tools/estimate_ssf.py --ssf 67 --gain 1 --length 12 --t1-us 58 --max-decay-pct 20
 
 No project module is imported, no hardware is contacted, no file is changed.
 """
@@ -65,25 +65,44 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="readout length to estimate for in us, default is the same length")
     parser.add_argument("--target", type=float, default=50.0,
                         help="target contrast in percent for the gain that would be needed, default 50")
+    parser.add_argument("--t1-us", type=float, help="measured qubit T1 in us at this bias")
+    parser.add_argument("--max-decay-pct", type=float,
+                        help="user's maximum estimated excited-state loss, in percent")
     args = parser.parse_args(argv)
 
     if not 0.0 < args.ssf < 100.0:
         raise SystemExit("--ssf must be a contrast in percent, above 0 and below 100")
     if not 0.0 < args.target < 100.0:
         raise SystemExit("--target must be above 0 and below 100")
-    if args.gain <= 0 or args.length <= 0:
+    if not all(math.isfinite(v) and v > 0 for v in (args.gain, args.length)):
         raise SystemExit("--gain and --length must be above 0")
     new_length = args.new_length if args.new_length is not None else args.length
-    if new_length <= 0 or (args.new_gain is not None and args.new_gain <= 0):
+    if not math.isfinite(new_length) or new_length <= 0 or (
+            args.new_gain is not None and not (math.isfinite(args.new_gain) and args.new_gain > 0)):
         raise SystemExit("--new-gain and --new-length must be above 0")
+    if args.t1_us is not None and not (math.isfinite(args.t1_us) and args.t1_us > 0):
+        raise SystemExit("--t1-us must be finite and above zero")
+    if args.max_decay_pct is not None and (args.t1_us is None or not 0 < args.max_decay_pct < 100):
+        raise SystemExit("--max-decay-pct needs --t1-us and a percentage between 0 and 100")
 
     measured = separation(args.ssf / 100.0)
     print("Measured  %.1f percent at gain %.3f DAC and %g us, cloud distance %.2f widths"
           % (args.ssf, args.gain, args.length, measured))
+    if args.t1_us is not None:
+        for length in dict.fromkeys((args.length, new_length)):
+            ratio = length / args.t1_us
+            print("At %g us (%.3g T1), estimated free-relaxation loss is %.2f percent"
+                  % (length, ratio, -100 * math.expm1(-ratio)))
+        if args.max_decay_pct is not None:
+            max_length = -args.t1_us * math.log1p(-args.max_decay_pct / 100)
+            print("Maximum duration for %g percent estimated loss: %.6g us"
+                  % (args.max_decay_pct, max_length))
+            if new_length > max_length:
+                print("The proposed pulse exceeds the specified loss budget.")
 
     if args.new_gain is not None:
         scaled = measured * (args.new_gain / args.gain) * math.sqrt(new_length / args.length)
-        print("Estimate  %.1f percent at gain %.3f DAC and %g us"
+        print("Idealized contrast without decay: %.1f percent at gain %.3f DAC and %g us"
               % (100.0 * contrast_from(scaled), args.new_gain, new_length))
 
     needed_distance = separation(args.target / 100.0)

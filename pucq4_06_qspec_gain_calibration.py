@@ -16,7 +16,7 @@ import pucq4_config as P
 
 
 MODES = [0, 1, 2, 4, 5]  # M4 is deliberately excluded: no validated transition.
-CENTERS_MHZ = np.array([5515.3, 5439.6, 5557.5, np.nan, 7083.6, 6523.5])
+CENTERS_MHZ = P.QUBIT_FREQS_MEASURED_0MA
 GAINS_BY_MODE = {
     0: np.array([0.03, 0.03]),
     1: np.array([0.05, 0.05]),
@@ -29,9 +29,6 @@ STEPS = 121
 SPEC_LENGTH_US = 10.0
 REPS = 2048
 ROUNDS = 1
-RES_GAIN = 0.3
-RES_LENGTH_US = 10.0
-RELAX_DELAY_US = 100.0
 
 study = "pucq4_first_light"
 sub_study = "qspec_gain_repeatability_0mA"
@@ -87,6 +84,8 @@ def fit_line(freqs, values):
 
 
 def main(experiment=None):
+    if experiment is not None and (experiment.yoko3_current_mA or experiment.yoko4_current_mA):
+        raise ValueError("This gain calibration uses the simultaneous zero-bias readout points")
     soc, soccfg = ((experiment.soc, experiment.soccfg)
                    if experiment is not None else makeProxy())
     folders = P.setup_data_folders(study, sub_study, substudy_txt_notes)
@@ -96,6 +95,7 @@ def main(experiment=None):
 
     for mode in MODES:
         mode_results = []
+        point = P.ZERO_BIAS_POINTS[mode]
         center_guess = float(CENTERS_MHZ[mode])
         found_reliable = False
         for gain in GAINS_BY_MODE[mode]:
@@ -107,14 +107,13 @@ def main(experiment=None):
                 "qubit_freq_ge": QickSweep1D(
                     "freqloop", center_guess - SPAN_MHZ / 2,
                     center_guess + SPAN_MHZ / 2),
-                "_res_freq": float(P.RES_FREQS_MEASURED[mode]
-                                   + P.RES_READOUT_OFFSETS[mode]),
-                "_res_gain": RES_GAIN,
-                "res_length": RES_LENGTH_US,
-                "relax_delay": RELAX_DELAY_US,
+                "_res_freq": point.tone,
+                "_res_gain": point.gain,
+                "res_length": point.length,
+                "relax_delay": point.reset_us,
             })
             prog = GainCalibrationProgram(
-                soccfg, reps=REPS, final_delay=RELAX_DELAY_US, cfg=cfg)
+                soccfg, reps=REPS, final_delay=point.reset_us, cfg=cfg)
             iq = prog.acquire(soc, rounds=ROUNDS, progress=True)
             data = np.asarray(iq[0], dtype=float).reshape(-1, 2)
             freqs = np.linspace(center_guess - SPAN_MHZ / 2,

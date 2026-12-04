@@ -34,9 +34,10 @@ from section_005_single_shot_ef import SingleShot_ef
 from section_008_save_data_to_h5 import Data_H5
 from section_009_T2R_ge import T2RMeasurement
 from section_010_T2E_ge import T2EMeasurement
+from pucq4_zero_bias import ZERO_BIAS_POINTS
 from system_config import (QICK_experiment, get_pucq4_flux_calibration,
                            resolve_pucq4_flux_config, normalize_pucq4_flux_current,
-                           PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX)
+                           PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX, PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US)
 from malab_yokogawa_gs200 import YokogawaGS200
 from section_003_punch_out_ge_mux import PunchOut
 from expt_config import (expt_cfg, list_of_all_qubits, tot_num_of_qubits, FRIDGE,
@@ -256,13 +257,25 @@ if res_power_characterization_max is not None:
             or not run_flags['res_spec']
             or any(enabled for name, enabled in run_flags.items() if name != 'res_spec')):
         raise ValueError('Power characterization requires bounded, single-qubit, zero-bias res-only mode')
+fixed_readout_rows = set()
 persisted_gain_limits = {}
 if YOKO3_CURRENT_MA == 0 and YOKO4_CURRENT_MA == 0:
     for _index in Qs_to_look_at:
         _limit = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[_index]
+        tone = float(os.environ.get('PUCQ4_READOUT_FREQ_MHZ', os.environ.get(
+            'PUCQ4_RES_FREQ_MHZ', selected_flux_config['res_freq_ge'][_index] + freq_offsets[_index])))
+        fixed = ZERO_BIAS_POINTS[_index].matches_readout(
+            tone, res_gain[_index], res_leng_vals[_index])
+        fixed_stages = {'res_spec', 'q_spec', 'rabi', 'ss', 't1', 't2r', 't2e',
+                        't2r_correction', 'len_rabi'}
+        if (fixed and not pre_optimize and res_power_characterization_max is None
+                and all(name in fixed_stages for name, enabled in run_flags.items() if enabled)
+                and not (run_flags['res_spec'] and any(os.environ.get(name) for name in
+                         ('PUCQ4_RES_FREQ_MHZ', 'PUCQ4_READOUT_OFFSET_MHZ')))):
+            fixed_readout_rows.add(_index)
         if _limit is not None:
             persisted_gain_limits[_index] = float(_limit)
-            if (res_power_characterization_max is None
+            if (res_power_characterization_max is None and _index not in fixed_readout_rows
                     and (pre_optimize or not 0 < res_gain[_index] <= float(_limit))):
                 raise ValueError('Readout exceeds persisted zero-current gain ceiling for M%d'
                                  % (_index + 1))
@@ -784,7 +797,7 @@ while (time.monotonic() < ssf_deadline if ssf_duration_hours else j < n):
             experiment.readout_cfg['res_freq_offset_ge'] = offset_config
         else:
             experiment.readout_cfg['res_freq_offset_ge'] = freq_offsets[QubitIndex]
-        experiment.readout_cfg['res_freq_ge'] = experiment.readout_cfg['res_freq_ge'][QubitIndex]
+        experiment.readout_cfg['res_freq_ge'] = selected_flux_config['res_freq_ge'][QubitIndex]
 
         experiment.qubit_cfg['qubit_freq_ge'] = experiment.qubit_cfg['qubit_freq_ge'][QubitIndex]
         experiment.qubit_cfg['qubit_gain_ge'] = experiment.qubit_cfg['qubit_gain_ge'][QubitIndex]
@@ -890,6 +903,12 @@ while (time.monotonic() < ssf_deadline if ssf_duration_hours else j < n):
                     expt_cfg['res_spec']['steps'] = int(os.environ['PUCQ4_RES_STEPS'])
                 if os.environ.get('PUCQ4_RES_REPS'):
                     expt_cfg['res_spec']['reps'] = int(os.environ['PUCQ4_RES_REPS'])
+                if QubitIndex in fixed_readout_rows:
+                    # The full-power approval covers one tone. Scan the resonance
+                    # with the row's previously qualified gain and pulse length.
+                    experiment.readout_cfg['res_freq_ge'] = ZERO_BIAS_POINTS[QubitIndex].dip
+                    experiment.readout_cfg['res_gain_ge'] = persisted_gain_limits[QubitIndex]
+                    experiment.readout_cfg['res_length_ge'] = PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US[QubitIndex]
                 res_spec   = ResonanceSpectroscopy(QubitIndex, tot_num_of_qubits, studyDocumentationFolder, j, save_figs,
                                                    experiment = experiment, verbose = verbose, logger = rr_logger, unmasking_resgain = unmask)
                 res_freqs, freq_pts, freq_center, amps, sys_config_rspec = res_spec.run()
@@ -926,6 +945,10 @@ while (time.monotonic() < ssf_deadline if ssf_duration_hours else j < n):
                 experiment.readout_cfg['res_freq_offset_ge'] = offset
                 print('Calibrated readout: %.9f MHz; measured-dip offset: %+.9f MHz'
                       % (offset_res_freqs[0], offset))
+                if QubitIndex in fixed_readout_rows:
+                    experiment.readout_cfg['res_gain_ge'] = res_gain[QubitIndex]
+                    experiment.readout_cfg['res_length_ge'] = res_leng_vals[QubitIndex]
+                    experiment.readout_cfg['res_freq_ge'] = ZERO_BIAS_POINTS[QubitIndex].tone
                 del res_spec
 
             except Exception as e:

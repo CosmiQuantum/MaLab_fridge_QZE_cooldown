@@ -7,9 +7,11 @@ import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 
+from pucq4_zero_bias import ZERO_BIAS_POINTS
 from expt_config import FRIDGE, list_of_all_qubits, tot_num_of_qubits
 from section_005_single_shot_ge import GainFrequencySweep, SingleShot
-from system_config import QICK_experiment, resolve_pucq4_flux_config
+from system_config import (QICK_experiment, resolve_pucq4_flux_config,
+                           PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX)
 
 OPTIMIZATION_STAGE = "gain_frequency"  # "length" or "gain_frequency"
 QUBITS = [0, 1, 2, 4, 5]  # M4/index 3 has no assigned physical qubit
@@ -47,6 +49,21 @@ if os.environ.get("PUCQ4_OPT_MAX_GAIN"):
     MAX_READOUT_GAIN = float(os.environ["PUCQ4_OPT_MAX_GAIN"])
 
 
+# The fixed-tone operating points do not qualify a gain for a readout sweep.
+sweep_gain_limits = [MAX_READOUT_GAIN] * 6
+if YOKO3_CURRENT_MA == YOKO4_CURRENT_MA == 0:
+    for i in QUBITS:
+        limit = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[i]
+        if ("PUCQ4_OPT_READOUT_LENGTH_US" in os.environ and not
+                0 < float(os.environ["PUCQ4_OPT_READOUT_LENGTH_US"]) <= ZERO_BIAS_POINTS[i].shorter_t1):
+            raise ValueError(f"M{i + 1} readout length exceeds the measured one-T1 budget")
+        if any(not 0 < float(os.environ[name]) <= limit for name in
+               ("PUCQ4_OPT_MAX_GAIN", "PUCQ4_OPT_READOUT_GAIN") if name in os.environ):
+            raise ValueError(f"M{i + 1} readout sweep exceeds {limit} DAC")
+        sweep_gain_limits[i] = min(MAX_READOUT_GAIN, limit)
+        READOUT_GAINS[i] = min(READOUT_GAINS[i], sweep_gain_limits[i])
+
+
 def output_folders():
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     if YOKO3_CURRENT_MA == 0.0 and YOKO4_CURRENT_MA == 0.0:
@@ -80,7 +97,7 @@ def configured_experiment(root, qubit):
         yoko4_current_mA=YOKO4_CURRENT_MA,
     )
     base_frequency = float(os.environ.get(
-        "PUCQ4_OPT_RES_BASE_MHZ", experiment.readout_cfg["res_freq_ge"][qubit]
+        "PUCQ4_OPT_RES_BASE_MHZ", SELECTED_FLUX_CONFIG["res_freq_ge"][qubit]
     ))
     if os.environ.get("PUCQ4_OPT_READOUT_LENGTH_US"):
         READOUT_LENGTHS[qubit] = float(os.environ["PUCQ4_OPT_READOUT_LENGTH_US"])
@@ -92,6 +109,7 @@ def configured_experiment(root, qubit):
     experiment.readout_cfg["res_gain_ge"] = READOUT_GAINS[qubit]
     experiment.readout_cfg["res_gain_ef"] = READOUT_GAINS[qubit]
     experiment.readout_cfg["res_length"] = READOUT_LENGTHS[qubit]
+    experiment.readout_cfg["res_length_ge"] = READOUT_LENGTHS[qubit]
     for key in ("qubit_freq_ge", "qubit_gain_ge", "sigma", "pi_amp"):
         experiment.qubit_cfg[key] = experiment.qubit_cfg[key][qubit]
     if os.environ.get("PUCQ4_OPT_QFREQ_MHZ"):
@@ -109,13 +127,19 @@ def shortest_plateau(lengths, fidelities):
 
 
 def run_length(root, data_folder, plot_folder, qubit):
+    lengths = LENGTH_SWEEP
+    if YOKO3_CURRENT_MA == YOKO4_CURRENT_MA == 0:
+        lengths = lengths[lengths <= ZERO_BIAS_POINTS[qubit].shorter_t1]
+        if not len(lengths):
+            raise ValueError(f"No requested lengths fit the one-T1 budget on M{qubit + 1}")
     tuned, _ = configured_experiment(root, qubit)
     all_fidelities = []
-    for length in LENGTH_SWEEP:
+    for length in lengths:
         fidelities = []
         for loop in range(N_LOOPS):
             experiment = copy.deepcopy(tuned)
             experiment.readout_cfg["res_length"] = float(length)
+            experiment.readout_cfg["res_length_ge"] = float(length)
             ss = SingleShot(qubit, tot_num_of_qubits, plot_folder, loop, False,
                             experiment, unmasking_resgain=UNMASK)
             fidelity, _, _, _, _ = ss.run()
@@ -123,15 +147,15 @@ def run_length(root, data_folder, plot_folder, qubit):
         all_fidelities.append(fidelities)
     averages = np.mean(all_fidelities, axis=1)
     deviations = np.std(all_fidelities, axis=1)
-    chosen = shortest_plateau(LENGTH_SWEEP, averages)
+    chosen = shortest_plateau(lengths, averages)
     with h5py.File(os.path.join(data_folder, f"readout_length_Q{qubit + 1}.h5"), "w") as handle:
-        handle.create_dataset("length_us", data=LENGTH_SWEEP)
+        handle.create_dataset("length_us", data=lengths)
         handle.create_dataset("fidelity", data=all_fidelities)
         handle.create_dataset("average_fidelity", data=averages)
         handle.create_dataset("std_fidelity", data=deviations)
         handle.attrs["chosen_length_us"] = chosen
     plt.figure()
-    plt.errorbar(LENGTH_SWEEP, averages, yerr=deviations, fmt="-o")
+    plt.errorbar(lengths, averages, yerr=deviations, fmt="-o")
     plt.axvline(chosen, color="red", linestyle="--")
     plt.xlabel("Readout length (us)")
     plt.ylabel("Single-shot fidelity")
@@ -145,8 +169,8 @@ def run_length(root, data_folder, plot_folder, qubit):
 def run_gain_frequency(root, data_folder, plot_folder, qubit):
     tuned, base_frequency = configured_experiment(root, qubit)
     center_frequency = base_frequency + READOUT_OFFSETS[qubit]
-    gain_range = [max(0.01, min(MAX_READOUT_GAIN, READOUT_GAINS[qubit] - GAIN_HALF_SPAN)),
-                  min(MAX_READOUT_GAIN, READOUT_GAINS[qubit] + GAIN_HALF_SPAN)]
+    gain_range = [max(0.01, min(sweep_gain_limits[qubit], READOUT_GAINS[qubit] - GAIN_HALF_SPAN)),
+                  min(sweep_gain_limits[qubit], READOUT_GAINS[qubit] + GAIN_HALF_SPAN)]
     frequency_range = [center_frequency - FREQ_HALF_SPAN,
                        center_frequency + FREQ_HALF_SPAN]
     sweep = GainFrequencySweep(

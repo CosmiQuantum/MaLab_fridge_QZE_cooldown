@@ -19,7 +19,9 @@ from section_007_T1_ge import T1Measurement
 from section_009_T2R_ge import T2RMeasurement
 from section_010_T2E_ge import T2EMeasurement
 from section_008_save_data_to_h5 import Data_H5
-from system_config import QICK_experiment
+from pucq4_zero_bias import ZERO_BIAS_POINTS
+from system_config import (QICK_experiment, PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX,
+                           PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US)
 from expt_config import (expt_cfg, list_of_all_qubits, tot_num_of_qubits, FRIDGE,
                          apply_pucq4_round_robin_profile)
 from section_007_T1_ge_IBM_zeno import T1Measurement_with_Zeno
@@ -56,18 +58,14 @@ run_duration_hours = 72.0
 apply_ramsey_frequency_correction = False  # Q2 beats; retain the measured qspec carrier.
 substudy_txt_notes = ('script longitudinal_qze_005_ge_ramsey.py; Q2/M2/index1; '
                      '72 hours of Zeno cycles after baseline calibration; '
-                     'finish the active cycle before stopping; November 20 measured pulse/readout seeds; '
-                     'low-power SSF remains modest; averaging counts retained after repeated validation; '
+                     'finish the active cycle before stopping; December 4 measured pulse/readout seeds; '
+                     'M2 SSF remains below gate; averaging counts retained after repeated validation; '
                      'normal qspec/Rabi refreshed and validated before every Zeno map; '
                      'Zeno drive uses the offset readout tone, as in the existing script.')
 
 study = 'qze_005'
 
 ################################################ optimization outputs ##################################################
-# Optimization parameters for resonator spectroscopy
-res_leng_vals = [9,7.0,9,9,9,9]
-res_gain = [0.25,0.24,0.25,0.25,0.24,0.2133]
-freq_offsets = [0,-0.6393129999996745,0,0,-0.25,-0.16]
 # Existing histogram contrast, not the converted assignment accuracy.
 minimum_ssf_contrast = 0.50
 ####################################################### RR #############################################################
@@ -276,11 +274,10 @@ for QubitIndex in Qs_to_look_at:
                                  fridge=FRIDGE)  # ADC_attenuator MUST be above 16dB
     experiment.create_folder_if_not_exists(optimizationFolder)
 
-    experiment.readout_cfg['res_gain_ge'] = res_gain[QubitIndex]
-    experiment.readout_cfg['res_gain_ef'] = res_gain[QubitIndex]
-    experiment.readout_cfg['res_length'] = res_leng_vals[QubitIndex]
-    experiment.readout_cfg['res_length_ge'] = res_leng_vals[QubitIndex]
-    experiment.readout_cfg['res_freq_ge'] = experiment.readout_cfg['res_freq_ge'][QubitIndex]
+    point = ZERO_BIAS_POINTS[QubitIndex]
+    experiment.readout_cfg['res_gain_ge'] = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[QubitIndex]
+    experiment.readout_cfg['res_length_ge'] = PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US[QubitIndex]
+    experiment.readout_cfg['res_freq_ge'] = point.dip
 
     experiment.qubit_cfg['qubit_freq_ge'] = experiment.qubit_cfg['qubit_freq_ge'][QubitIndex]
     experiment.qubit_cfg['qubit_gain_ge'] = experiment.qubit_cfg['qubit_gain_ge'][QubitIndex]
@@ -301,11 +298,10 @@ for QubitIndex in Qs_to_look_at:
                                      experiment=experiment, verbose=verbose, logger=rr_logger,
                                      unmasking_resgain=unmask)
     res_freqs, freq_pts, freq_center, amps, sys_config_rspec = res_spec.run()
-    offset = freq_offsets[
-        QubitIndex]  # use optimized offset values or whats set at top of script based on pre_optimize flag
-    offset_res_freqs = [r + offset for r in res_freqs]# [experiment.readout_cfg['res_freq_ge']]]#res_freqs]
-    bare_non_offset_res_freq=offset_res_freqs[0]
-    experiment.readout_cfg['res_freq_ge'] = offset_res_freqs[0]
+    bare_non_offset_res_freq = point.tone
+    experiment.readout_cfg.update(res_freq_ge=point.tone, res_freq_offset_ge=point.tone - res_freqs[0],
+                                  res_gain_ge=point.gain, res_length_ge=point.length,
+                                  res_length=point.length)
     del res_spec
 
     res_data[QubitIndex]['Dates'][0] = (

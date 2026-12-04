@@ -2,44 +2,35 @@
 
 This file is the single place for the current state. Overwrite it after every result. Never append dated blocks. History goes to `docs/log/`. Keep it under 12 KB.
 
-Last update. 2026-11-26, from the lab note that closed the overnight Ramsey run. The tune-up made no measurement. Config changes made offline since 25 Nov (readout gain caps, T2 sweep steps) have not been used in a round robin run yet.
+Last update. 4 Dec 2026. Promoted all six user-selected zero-bias readouts.
+For future zero bias runs use the selected rows in docs/pucq4_zero_bias_readout.csv.
+The settings file gives labels, SSF checks, T1 and source paths for all six rows.
+The six exact fixed-tone readouts are now ordinary zero-bias defaults.
+Sweeps use the ordinary gain ceilings. See RUN_ENVELOPE.md.
+M1, M3 and M5 controls were acquired alongside each candidate in both orders.
+M1 index 0 physical unassigned. 8917.825 MHz, 1.000 DAC, 8.74 us. SSF 82.89/82.69 percent. candidate selected.
+M3 index 2 physical unassigned. 8973.330 MHz, 1.000 DAC, 12.36 us. SSF 69.49/67.29 percent. control retained.
+M5 index 4 physical Q4. 9013.500 MHz, 1.000 DAC, 8.2 us. SSF 67.52/68.19 percent. candidate selected.
+M2 index 1 physical unassigned. 8950.08 MHz, 1.0 DAC, 3.58 us. SSF 41.13/46.20 percent, measured-below-gate.
+M4 index 3 physical unassigned. 8999.315 MHz, 1.0 DAC, 3.63 us. SSF 39.34/38.38 percent, measured-below-gate.
+M6 index 5 physical Q6. 9057.695 MHz, 1.0 DAC, 3.11 us. SSF 25.05/25.38 percent, measured-below-gate.
+M2 holdout reset delay was 4.5 to 4.7 measured T1.
+Latest comparison: t1_compare_m3_dec4/2026-12-04_13-43-13/documentation/comparison_review.txt
+Prior three-row study: verify_1t1_m6_dec4/2026-12-04_13-08-44/documentation/one_t1_review.txt
+All new run folders passed. Both Yokogawas parked. The 48-slide deck has all current settings on slide 2.
 
 ## Resume here
 
 | Item | State |
 |---|---|
-| Hardware | Nothing running, as far as the record says. The overnight Ramsey run ended on 26 Nov with both Yokogawas in current mode, 0 A, output off (lab note of 26 Nov). The QICK state is not in that note. Attenuators were not touched and cannot be read back. Verify again before any run. |
-| Envelope | Closed. No open request. |
-| Next step | The user chose `check` on 25 Nov. Run the SSF check on M1 when the user asks for it in the chat. All steps are in `SSF_CHECK.md`. |
-| Long runs | None running. The overnight Ramsey drift of 25 to 26 Nov is finished. The Zeno run on M2 (index 1, plot label Q2, study `qze_005`) was stopped by the user on 20 Nov. |
+| Hardware | Both sources verified in current mode at 0 A with output off after final T1. |
+| Envelope | Closed. The 4 Dec one T1 SSF comparison and paired T1 runs are complete. |
+| Next step | Use the saved six-row settings and their evidence labels. New comparison results are on slides 6 to 8. |
+| Long runs | None. |
 
 When you start a long run, write its process id into the Long runs row. Take it out when the run has ended.
 
-## Open decision for the user
-
-No row reaches SSF above 50 percent. Best is M1 at 31 percent.
-
-- The last values above 50 percent are from 29 Oct, at readout gain 0.90 to 0.95 DAC (M1 77, M3 69, M5 67, M6 79 percent. M2 49 and M4 43 were below the gate even then). Since 30 Oct readout stays below the onset of resonator movement, at 0.10 to 0.40 DAC.
-- Estimate of 25 Nov, a simple model and not a measurement (`tools/estimate_ssf.py`). Scaling the 29 Oct contrast by the gain ratio and the root of the length ratio gives 30, 13, 21, 24, 9 and 9 percent for M1 to M6. Measured 31, 13, 25, 18, 12 and 7. M1 and M2 agree within about 1 point, M3 to M6 within 2 to 6.
-- So the size of the drop fits the lower readout gain. The estimate gives no sign of a fault in the readout chain. It does not clear the chain. The model is rough (the old points were far above the onset, and longer readout did not raise SSF on M3 in October), and the chain was never measured.
-- From the 24 Nov values, 50 percent would need about 0.42 DAC on M1, 0.53 on M3, 0.46 on M5 and 0.98 on M2. All are above the ceilings. More optimisation below the ceilings is not expected to reach the gate.
-- Two rules of the user conflict here. Readout below the onset (30 Oct). SSF above 50 percent (20 Nov).
-
-Default until the user says otherwise. Set on 25 Nov, when the user left the open points to the tune-up.
-
-1. Both rules stay. Readout stays at or below the caps.
-2. No further SSF optimisation loop at these powers.
-3. T1, T2R and T2E run only when the user asks for them by name, with the res spec, qspec and Rabi they need. They are averaged measurements. Their results carry the label `measured-below-gate` and stay out of config and deck tables.
-4. Promotion into shared config, the final one-pass benchmark and the Zeno long run stay blocked until SSF passes. Another long run below the SSF gate runs only when the user asks for it by name, as for the overnight Ramsey drift of 25 Nov.
-
-The words the user can choose from. One word, or a word and a number.
-
-| Word | Meaning |
-|---|---|
-| check | One pass on M1 at the 29 Oct point, above the cap once. It tests the estimate and the chain. CHOSEN by the user on 25 Nov 2026, not run yet. Steps in `SSF_CHECK.md` |
-| power | Allow readout above the onset for SSF, up to the 29 Oct points. If the chain is unchanged the 29 Oct contrast should come back. Then raise the caps in `system_config.py` to those gains |
-| gate | Keep the low power. Give the new SSF gate as a number, or say drop |
-| hardware | Keep both rules and improve the readout chain first |
+Earlier December readout and coherence results are in docs/log/2026-12.md.
 
 ## Zero bias values, 24 Nov 2026
 
@@ -71,25 +62,14 @@ Measured with a 30 kHz resonance shift tolerance. Working limits, not exact punc
 | M5 | The 0.10 DAC reference qualified at 8 us. No higher gain is recorded as qualified. The 6 us reference drifted and is rejected |
 | M6 | 0.10 DAC at 45 us. 0.20 DAC at 8 us is allowed by the 24 Nov evidence file, which the overnight run used. 0.25 failed. 2 us and 4 us did not qualify |
 
-## Shared config and the caps
+## Current shared configuration
 
-`system_config.py` still holds the 29 Oct readout point for five rows. Gains are 0.9, 0.95 and 0.95 for M1, M3 and M4 (`res_gain_ge`) and 0.95 for M5 and M6 (0 mA rows of `PUCQ4_FLUX_PULSE_CALIBRATION`). Tone, length, qubit frequency, sigma and pi amplitude there are old too. M2 holds 0.24 from 20 Nov.
-
-`PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX` holds a cap for every row, 0.25, 0.24, 0.25, 0.40, 0.10 and 0.20 DAC for M1 to M6 (M3, M4 and M6 raised on 26 Nov). Each is the gain of the row's 24 Nov working point, at 8, 7, 13, 8, 8 and 8 us. A zero bias run above a cap stops with an error before it touches hardware. So a plain round robin run on any row but M2 stops until the gain is set.
-
-- The cap does not know the readout length. The config lengths are 6, 7, 13, 5, 6 and 45 us. At those lengths M4 has a ceiling of 0.20 and M6 of 0.10, both below their caps. M1 has no ceiling at 6 us and M5 at 6 us is rejected. So always set the length together with the gain.
-- The caps for M3, M4 and M6 rest on the 24 Nov evidence file. The tune-up could not read that file. Compare them once with its cap values.
-- For every run set `PUCQ4_READOUT_GAIN`, `PUCQ4_READOUT_GAIN_MAX`, `PUCQ4_READOUT_LENGTH_US` and `PUCQ4_READOUT_FREQ_MHZ` for the row, one row per run. Then compare them with the saved `Syst Config`.
-- Only `round_robin_benchmark.py` and `round_robin_ramsey_drift.py` check the caps, and only at zero bias. At a nonzero bias set `PUCQ4_READOUT_GAIN_MAX` yourself.
-- `Combined_Optimization_Scriptsv2.py`, the `longitudinal_qze` scripts and `pucq4_12_m4_search.py` check no cap. The optimiser sweeps around the old config gain by default. Set its gain with `PUCQ4_OPT_READOUT_GAIN` and `PUCQ4_OPT_MAX_GAIN`.
-- The flux controllers `pucq4_07` to `pucq4_11` pass the stored 0.95 DAC at 0 mA. Their 0 mA stages now stop at the cap for M5 and M6.
-
-## Sweep settings and the gates
-
-Checked offline with `python tools/check_config_rules.py`.
-
-- Fixed on 25 Nov. T2R and T2E on M1 and M3 had 6.7 and 5.0 acquired points per fringe. The steps in `pucq4_round_robin_profile` (`expt_config.py`) were raised. Every row now has 10 or more. Not run on hardware yet. At 1200 reps the M3 echo takes about 5 minutes. Time grows with reps.
-- Still open. With the last T1 values, relaxation delays are outside 5 to 10 times T1 on most rows (M2, M4 and M6 use 14 to 37 times, M3 uses 4.8 times), and the M3 T1 window of 150 us is under 3 times its T1. Set them from a fresh T1, then run the tool again.
+The six December readouts, preparation pulses and paired T1 checks come from
+docs/pucq4_zero_bias_readout.csv. The selector applies them when both currents
+are zero. The three SSF misses keep their labels. Qubit experiments use the
+fixed tone even after a fresh resonator scan. Ordinary resonator scans use
+the earlier qualified gain and length. Future resets use seven times the mean
+of the paired T1 checks, including M2. These defaults were checked offline.
 
 ## Overnight Ramsey drift, 25 to 26 Nov
 
@@ -100,11 +80,11 @@ From the lab note of 26 Nov. The tune-up did not see the data.
 - Peak to peak carrier offsets 2.8, 5.2, 2.6, 4.2, 83.5 and 105.8 kHz for M1 to M6. Fit errors vary by row.
 - The lab note calls it diagnostic data. In the labels of the playbook that is `measured-below-gate`. Nothing was promoted.
 - Data in `<device folder>/find_resonators_sandbox/ramsey_drift/2026-11-25_21-48-10`, results in `documentation/ramsey_offsets.csv` and the png next to it.
-- On 26 Nov the script got a fast mode (`--fast-hours`, sub-study `ramsey_fast`). It uses M3 at 0.20 DAC and 13 us, M4 at 0.20 DAC and 5 us, and M6 at 0.10 DAC and 45 us.
+- On 26 Nov the script got a fast mode (`--fast-hours`, sub-study `ramsey_fast`). Fast and full sweeps use the same six 24 Nov readout points.
 
-## Last coherence on record
+## Historical coherence seeds
 
-No T1, T2R or T2E has been validated since 29 Oct. The 29 Oct values were taken at the high readout gain and are history. A coherence run the user asks for by name runs at or below the caps.
+The 29 Oct values below seeded the December sweep windows. See above for the fresh paired measurements.
 
 | Row | T1 us | T2R us | T2E us | Date |
 |---|---|---|---|---|
@@ -119,7 +99,7 @@ Use these only to choose a first relaxation delay (5 to 10 times T1). Measure T1
 
 ## Open problems
 
-1. SSF below gate on all rows. See the open decision above.
+1. Capped SSF below gate on all rows. M2, M4 and M6 also missed the SSF gate with the one T1 duration limit.
 2. Attenuation cannot be read back. The values in code are not measurements.
 3. M5 reference dip drifts at 6 us readout length (41 kHz spread).
 4. M2 (index 1) shows a doublet of about 130 kHz. No cause is confirmed.
@@ -134,5 +114,5 @@ Use these only to choose a first relaxation delay (5 to 10 times T1). Measure T1
 | 24 Nov zero bias campaign | `<device folder>/find_resonators_sandbox/` sub-studies `zb1124a`, `zbopt24a`, `zbfine24a`, `zb5r24a`, `zb5opt24a`, `zb6opt24a`, `zb6fine24a` |
 | 24 Nov evidence and report | `<device folder>/find_resonators_sandbox/zb1124a/2026-11-24_13-17-41/documentation/zero_bias_review` |
 | Zeno on M2 | `<device folder>/qze_005/` |
-| Newest deck | `M:/_Data/20250822 - Olivia/pucq4_run_started_Aug_3/PUCQ4/pucq4_first_light/PUCQ4_zero_bias_20261124.pptx` |
+| Newest deck | `M:/_Data/20250822 - Olivia/pucq4_run_started_Aug_3/PUCQ4/pucq4_first_light/PUCQ4_optimized_readout_20261202.pptx` |
 | Older campaigns | `docs/MEASUREMENT_INDEX.md` |

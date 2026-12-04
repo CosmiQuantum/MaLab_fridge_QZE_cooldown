@@ -38,15 +38,10 @@ import pucq4_config as P
 # M4 was the only unresolved resonator after the coarse and refinement passes.
 RESONATORS = [3]
 
-# Targeted windows centered on the PowerPoint table/zero-current Q4 curve.
-# Each is +/-200 MHz, far wider than the quoted 20-40 MHz linewidth.
-DRIVE_WINDOWS = {
-    0: (5505.0, 5540.0),  # M1 coarse candidate 5522.2 MHz
-    1: (5420.0, 5455.0),  # M2 coarse candidate 5438.4 MHz
-    2: (5540.0, 5575.0),  # M3 coarse candidate 5558.8 MHz
-    3: (5485.0, 5500.0),  # M4 coherent Q excursion at 5492.34 MHz
-    4: (7060.0, 7100.0),  # M5/Q4 repeated feature near 7080 MHz
-}
+# Preserve the coarse scan widths around the measured zero-bias transitions.
+DRIVE_WINDOWS = {i: (point.carrier - half_span, point.carrier + half_span)
+                 for i, (point, half_span) in enumerate(zip(
+                     P.ZERO_BIAS_POINTS, (17.5, 17.5, 17.5, 7.5, 20.0)))}
 DRIVE_START = min(DRIVE_WINDOWS[ri][0] for ri in RESONATORS)
 DRIVE_STOP = max(DRIVE_WINDOWS[ri][1] for ri in RESONATORS)
 DRIVE_STEP = 0.25        # [MHz], resolve the narrow coherent M4 excursion
@@ -64,37 +59,14 @@ DRIVE_LENGTH = 10.0      # [us] probe pulse
 # rounds.
 REPS = 4096
 ROUNDS = 4               # total 16384 averages/point
-RELAX_DELAY = 100        # [us] T1 unknown; keep generous to avoid saturating
-
-# Readout settings. BOTH of these were wrong on the first run:
-#
-#  - RES_GAIN 0.9 is very likely above punch-out, which decouples the qubit
-#    from the resonator entirely. Run pucq4_04_punch_out.py and use ~1/3 of the
-#    punch-out gain here.
-#  - READOUT_OFFSET parks the readout off the dip minimum. A dispersive shift
-#    changes |IQ| by (slope x shift), and the slope is ZERO at the bottom of
-#    the dip -- the worst place to sit, and where the least light comes back
-#    (the first hunt run read 0.75 |IQ| on M6 against an 18-25 off-resonance
-#    baseline). punch_out.py prints the steepest point for each resonator.
-# Punch-out found NO shift from gain 0.008 to 1.0 -- 42 dB with the resonance
-# fixed -- so this chip sits below punch-out at every accessible power (n_crit
-# ~200 photons, and 30 dB of loss means even gain 1.0 does not reach it).
-# Readout gain is therefore free to be high for SNR; 0.2 stays clear of the
-# mild Kerr-looking pull seen above 0.1.
-RES_GAIN = 0.3
-RES_LENGTH = 10.0
-# Park on the steepest part of the resonance, where d|IQ|/df is largest.
-# punch_out.py reported 8919.400 MHz for M1 against a dip at ~8919.8.
-# Per-resonator steepest-slope offsets measured from the wide resonator scan.
 READOUT_OFFSETS = P.RES_READOUT_OFFSETS
 
 study = "pucq4_first_light"
 sub_study = "q4_qubit_refine_0mA"
 substudy_txt_notes = (
-    "M4-only 0.25 MHz refinement of the coherent I/Q excursion observed at "
-    "5492.34 MHz at 0 mA, using M4's measured steepest-slope readout offset. "
-    "Yoko 3/Q4 and Yoko 4/Q6 were both verified at 0 A with outputs off.")
-# -----------------------------------------------------------------------------
+    "M4 index 3, physical unassigned. Zero-bias qubit search centered on the "
+    "saved carrier with the December 4 fixed readout."
+)
 
 
 class QubitHuntProgram(AveragerProgramV2):
@@ -202,6 +174,8 @@ def load_res_freqs():
 
 
 def main(experiment=None):
+    if experiment is not None and (experiment.yoko3_current_mA or experiment.yoko4_current_mA):
+        raise ValueError("This qubit hunt uses the simultaneous zero-bias readout points")
     soc, soccfg = ((experiment.soc, experiment.soccfg)
                    if experiment is not None else makeProxy())
     fs_q = soccfg["gens"][P.QUBIT_CH]["fs"]
@@ -220,6 +194,7 @@ def main(experiment=None):
 
     results = {}
     for ri in RESONATORS:
+        point = P.ZERO_BIAS_POINTS[ri]
         freqs_all, i_all, q_all, amps_all = [], [], [], []
         t0 = time.time()
         drive_start, drive_stop = DRIVE_WINDOWS[ri]
@@ -228,18 +203,18 @@ def main(experiment=None):
         for lo, hi, zone in chunks:
             steps = max(2, int((hi - lo) / DRIVE_STEP))
             cfg = P.base_cfg(experiment)
-            cfg["res_length"] = RES_LENGTH
-            cfg["relax_delay"] = RELAX_DELAY
+            cfg["res_length"] = point.length
+            cfg["relax_delay"] = point.reset_us
             cfg["nqz_qubit"] = zone
             cfg["steps"] = steps
             cfg["qubit_length_ge"] = DRIVE_LENGTH
             cfg["qubit_gain_ge"] = DRIVE_GAIN
             cfg["qubit_freq_ge"] = QickSweep1D("freqloop", lo, hi)
-            cfg["_res_freq"] = float(res_freqs[ri]) + READOUT_OFFSETS[ri]
-            cfg["_res_gain"] = RES_GAIN
+            cfg["_res_freq"] = point.tone
+            cfg["_res_gain"] = point.gain
 
             prog = QubitHuntProgram(soccfg, reps=REPS,
-                                    final_delay=RELAX_DELAY, cfg=cfg)
+                                    final_delay=point.reset_us, cfg=cfg)
             iq = prog.acquire(soc, rounds=ROUNDS, progress=True)
 
             a = np.asarray(iq[0], dtype=float).reshape(-1, 2)

@@ -25,11 +25,15 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+
+import numpy as np
 from pathlib import Path
 from typing import Dict, List, Optional
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pucq4_zero_bias import ZERO_BIAS_POINTS
 EXPT_CONFIG = ROOT / "expt_config.py"
 SYSTEM_CONFIG = ROOT / "system_config.py"
 
@@ -50,13 +54,13 @@ def load_profile_function():
              if isinstance(node, ast.FunctionDef) and node.name == "pucq4_round_robin_profile"]
     if len(nodes) != 1:
         raise RuntimeError("pucq4_round_robin_profile was not found in expt_config.py")
-    namespace: Dict[str, object] = {}
+    namespace: Dict[str, object] = {"ZERO_BIAS_POINTS": ZERO_BIAS_POINTS, "np": np}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(EXPT_CONFIG), "exec"), namespace)
     return namespace["pucq4_round_robin_profile"]
 
 
 def load_flux_table() -> Dict[str, Dict[float, dict]]:
-    """Read PUCQ4_FLUX_PULSE_CALIBRATION as a literal. Empty when it cannot be read."""
+    """Read the reference for mixed and nonzero biases as a literal. Empty when it cannot be read."""
     try:
         tree = ast.parse(SYSTEM_CONFIG.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, SyntaxError):
@@ -64,7 +68,7 @@ def load_flux_table() -> Dict[str, Dict[float, dict]]:
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
-            if isinstance(target, ast.Name) and target.id == "PUCQ4_FLUX_PULSE_CALIBRATION":
+            if isinstance(target, ast.Name) and target.id == "_PUCQ4_BIAS_REFERENCE":
                 try:
                     return ast.literal_eval(node.value)
                 except (ValueError, SyntaxError):
@@ -193,6 +197,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         t1 = t1_given.get(row)
         t1_source = "given"
+        if t1 is None and args.yoko3 == args.yoko4 == 0:
+            t1 = ZERO_BIAS_POINTS[row].t1
+            t1_source = "December 4 paired mean"
         if t1 is None and row in FLUX_KEYS:
             current = args.yoko3 if row == 4 else args.yoko4
             entry = flux_table.get(FLUX_KEYS[row], {}).get(float(current))

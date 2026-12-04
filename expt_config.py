@@ -1,6 +1,8 @@
 # Q2/M2/index1 qubit/readout values updated from measured RR, 2026-11-04; other rows retained.
 import numpy as np
 
+from pucq4_zero_bias import ZERO_BIAS_POINTS
+
 FRIDGE = "BOB"
 
 if FRIDGE == "QUIET" or FRIDGE == "BOB":
@@ -11,18 +13,9 @@ if FRIDGE == "QUIET" or FRIDGE == "BOB":
     #fh_freqs = np.array([2466, 2680, 2573, 2796, 2900, 2744])
 
     # ---- PUCQ4 --------------------------------------------------------------
-    # From "PUCQ4 Initial Characterization.pptx", rows M1..M6.
-    # FLUX TUNABLE: the qubit numbers are only valid at the DC bias the VNA
-    # sweep used. The resonators move ~7 MHz across +/-10 mA; the qubits move
-    # GHz. See YOKOGS200.py for the current-source driver.
-    # All six rows: fresh zero-current full RR, 2026-10-29; inspect fit qualifications.
-    VNA_res = np.array([8918.795, 8950.964390000001, 8974.11, 8999.07, 9013.4, 9057.715])
-    # Row order is M1..M6; all rows use the October 29 zero-current round robin;
-    # M1-M4 physical numbers remain unassigned; physical Q4 is M5 and Q6 is M6.
-    # M6 carrier and Gaussian pulse are now confirmed by repeated qspec and Rabi.
-    # Nonzero currents are selected by apply_pucq4_flux_experiment_config below.
-    # Q2 working carrier revalidated by normal RR spectroscopy/Rabi, 2026-11-20.
-    VNA_qubit = np.array([5515.343391325498, 5438.856540689225, 5551.361090349251, 5594.644240774248, 7065.147636121578, 6404.639622421642])
+    # Zero-current resonator centers and g-e carriers, in M1 through M6 order.
+    VNA_res = np.array([point.dip for point in ZERO_BIAS_POINTS])
+    VNA_qubit = np.array([point.carrier for point in ZERO_BIAS_POINTS])
     ef_freqs = np.array([5287, 5201, 5269, 5357, 6822, 6185])  # f_ge - alpha
     fh_freqs = np.array([5067, 4991, 5051, 5139, 6608, 5969])  # rough guess
     # Set this for your experiment
@@ -934,6 +927,12 @@ def pucq4_round_robin_profile(qubit_index, calibration_by_qubit):
     # Explicit calibration runs can still request larger SSF reference samples.
     if i == 1:
         profile["Readout_Optimization"].update(steps=2000)
+    if all(calibration_by_qubit[q]["current_mA"] == 0 for q in (4, 5)):
+        point = ZERO_BIAS_POINTS[i]
+        for stage in profile.values():
+            stage["relax_delay"] = point.reset_us
+        t1 = profile["T1_ge"]
+        t1["stop"] = max(t1["stop"], float(np.ceil(4 * point.t1)))
     return profile
 
 

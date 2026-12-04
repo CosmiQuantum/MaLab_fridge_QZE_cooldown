@@ -26,6 +26,8 @@ import logging
 
 import numpy as np
 
+from pucq4_zero_bias import ZERO_BIAS_POINTS
+
 from section_008_save_data_to_h5 import Data_H5
 
 # ----------------------------------------------------------------------------
@@ -35,25 +37,15 @@ from section_008_save_data_to_h5 import Data_H5
 RES_FREQS_VNA = np.array([8920.0, 8951.0, 8975.0, 9000.0, 9015.0, 9059.0])  # MHz
 RES_FREQS_DESIGN = np.array([7437.0, 7467.0, 7501.0, 7528.0, 7562.0, 7598.0])  # MHz
 
-# Measured on QICK by pucq4_04_punch_out.py, read off the high-gain rows where
-# the dip is well resolved (the low-gain rows were below the noise floor).
-# Up to 0.7 MHz from the VNA values -- which matters, because the resonators
-# are under 1 MHz wide, so using the VNA numbers puts you most of a linewidth
-# off. Use THESE for parking the readout.
-# All six rows use fresh October 29 full RR centers at their selected readout gains.
-RES_FREQS_MEASURED = np.array([8918.795, 8950.93439, 8974.11, 8999.07, 9013.4, 9057.715])
-# All six rows refreshed 2026-10-29 after the warmup.
-# Readout selected by alternating length/gain/frequency sweeps and independent SSF repeats.
-# Optimized physical readout tones are base + offset.
-RES_READOUT_OFFSETS = np.array([-0.42000000000007276, -1.0143129999996745, -0.7800000000006548, 0.18000000000029104, 0.05999999999949068, -0.020000000000436557])
+# The resonance dip seeds spectroscopy. Use dip plus offset for fixed readout.
+RES_FREQS_MEASURED = np.array([p.dip for p in ZERO_BIAS_POINTS])
+RES_READOUT_OFFSETS = np.array([p.offset for p in ZERO_BIAS_POINTS])
 
 # Qubit g-e frequencies, same row order as the resonators above.
 # Accepted physical assignments are M5->Q4 and M6->Q6. Other physical numbers
 # remain unassigned; the September 8 M4 discovery does not assign it physical Q4.
 QUBIT_FREQS_VNA = np.array([5507.0, 5411.0, 5487.0, 5575.0, 7036.0, 6401.0])  # MHz
-# All six fresh zero-current round robin, 2026-10-29.
-# The deck maps physical Q4 to M5 and physical Q6 to M6; M4 remains unassigned.
-QUBIT_FREQS_MEASURED_0MA = np.array([5515.343391325498, 5438.499681577915, 5551.361090349251, 5594.644240774248, 7065.147636121578, 6404.639622421642])
+QUBIT_FREQS_MEASURED_0MA = np.array([p.carrier for p in ZERO_BIAS_POINTS])
 QUBIT_FREQS_GF2 = np.array([5397.0, 5306.0, 5378.0, 5466.0, 6929.0, 6293.0])  # MHz
 ANHARMONICITY = np.array([220.0, 210.0, 218.0, 218.0, 214.0, 216.0])  # MHz
 
@@ -88,11 +80,8 @@ MIXER_FREQ = None
 # ----------------------------------------------------------------------------
 # Readout defaults
 # ----------------------------------------------------------------------------
-# Gain per resonator, DAC units. PUCQ4 sits ~11 dB further down the DAC's
-# sin(x)/x curve than the 7.2 GHz chip did, so expect to need much more gain
-# than the 0.25 that worked before. See pucq4_00_check_board.py.
-RES_GAIN = [0.9, 0.192, 0.95, 0.95, 0.95, 0.95]
-RES_LENGTHS = [6.0, 7.0, 13.0, 5.0, 6.0, 45.0]  # [us], per M1..M6 at 0 mA
+RES_GAIN = [p.gain for p in ZERO_BIAS_POINTS]
+RES_LENGTHS = [p.length for p in ZERO_BIAS_POINTS]
 RES_PHASE = [0.0] * NUM_RES
 RO_PHASE = [0.0] * NUM_RES
 RES_LENGTH = 2.0             # [us] readout pulse / capture length
@@ -129,7 +118,7 @@ def base_cfg(experiment=None):
         "qubit_ch": QUBIT_CH,
         "nqz_res": NQZ_RES,
         "nqz_qubit": NQZ_QUBIT,
-        "res_freq_ge": list(RES_FREQS_MEASURED),
+        "res_freq_ge": [p.tone for p in ZERO_BIAS_POINTS],
         "res_gain_ge": list(RES_GAIN),
         "res_length_ge": list(RES_LENGTHS),
         "res_freq_offset_ge": list(RES_READOUT_OFFSETS),

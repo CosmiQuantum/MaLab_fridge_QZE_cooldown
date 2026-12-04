@@ -1,3 +1,4 @@
+from pucq4_zero_bias import ZERO_BIAS_POINTS
 from qick import *
 import sys
 import os
@@ -209,7 +210,7 @@ _PUCQ4_FLUX_CALIBRATION_HISTORY = {
 # retain the prior measured qspec, readout and Ramsey/sigma/coherence settings.
 # Every listed pi amplitude lies in the 0.625-0.675 calibration window.
 # Gaussian drive length is always 4 * sigma_us in the experiment programs.
-PUCQ4_FLUX_PULSE_CALIBRATION = {
+_PUCQ4_BIAS_REFERENCE = {
     "Yoko3_Q4_M5": {
         -10.0: {"qfreq_MHz": 6038.019853160, "qspec_gain": 0.03,
                 "qspec_length_us": 40.0, "sigma_us": 0.096997820,
@@ -475,10 +476,8 @@ PUCQ4_FLUX_PULSE_CALIBRATION = {
     },
 }
 
-# Public runtime calibration.  The older candidates remain available under the
-# private ``_PUCQ4_FLUX_CALIBRATION_HISTORY`` name for forensic comparison only.
-PUCQ4_FLUX_CALIBRATION = PUCQ4_FLUX_PULSE_CALIBRATION
 PUCQ4_FLUX_CALIBRATION_SOURCES = (
+    "docs/pucq4_zero_bias_readout.csv",
     "PUCQ4_round_robin_validation_20260908_artifacts/validation_manifest.json",
     "yoko_flux_campaign/ramsey_sigma_coherence_manifest.json",
     "yoko_flux_campaign/single_sweep_qspec_manifest.json",
@@ -521,24 +520,13 @@ _PUCQ4_FIXED_CONFIG_ROWS = {'res_freq_ge': (8918.795, 8950.964390000001, 8974.11
 # All six zero-current pulse rows are measured after the warmup; inspect fit qualifications.
 PUCQ4_ZERO_CURRENT_PULSE_MEASURED_ROWS = (True, True, True, True, True, True)
 
-# Filled only after the all-six low-power campaign has been reviewed. These
-# limits apply at the recorded zero-current attenuation configuration only.
-# Filled 2026-11-25 from the 24 Nov low-power campaign (30 kHz resonance-shift
-# tolerance). M3, M4 and M6 raised 2026-11-26 to their 24 Nov working points.
-# round_robin_benchmark.py and round_robin_ramsey_drift.py refuse a zero-current
-# run above these gains. They do not check the readout length.
-# Each value is the gain of the row's 24 Nov working point, M1..M6 at 8, 7, 13,
-# 8, 8 and 8 us. The 24 Nov evidence.json holds a cap at or above each. The
-# overnight Ramsey run of 25 Nov checked every gain against that file and ran.
-# At the stored config lengths the ceilings are lower for M4 (0.20 at 5 us) and
-# M6 (0.10 at 45 us). None is measured for M1 at 6 us. M5 at 6 us was rejected.
-# So set PUCQ4_READOUT_GAIN and PUCQ4_READOUT_LENGTH_US together for the row.
-# Details in harness_engineering/STATE.md.
-# Previous values (None, 0.24, None, None, None, None), then
-# (0.25, 0.24, 0.20, 0.20, 0.10, 0.10).
+# Ordinary scan gains at the recorded zero-bias RF chain and lengths.
+# The exact December 4 fixed readouts have a separate approval.
 PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX = (0.25, 0.24, 0.25, 0.40, 0.10, 0.20)
+PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US = (8, 7, 13, 8, 8, 8)
 
-
+# Preserve the duration check for replays of the 3 December decay-limited study.
+# Its one-time gain permission ended when characterization finished.
 def normalize_pucq4_flux_current(current_mA):
     """Return the exact supported current-grid value or fail before hardware use."""
     try:
@@ -562,10 +550,22 @@ def get_pucq4_flux_calibration(yoko3_current_mA=0.0, yoko4_current_mA=0.0):
         4: normalize_pucq4_flux_current(yoko3_current_mA),
         5: normalize_pucq4_flux_current(yoko4_current_mA),
     }
+    both_zero = all(value == 0 for value in requested_currents.values())
     selected = {}
     for qubit_index, current_mA in requested_currents.items():
         device_key = PUCQ4_FLUX_DEVICE_BY_QUBIT_INDEX[qubit_index]
-        row = dict(PUCQ4_FLUX_CALIBRATION[device_key][current_mA])
+        row = dict(_PUCQ4_BIAS_REFERENCE[device_key][current_mA])
+        if both_zero:
+            point = ZERO_BIAS_POINTS[qubit_index]
+            # Historical fit metadata belongs to the original pulse and date.
+            row = dict(qspec_gain=row["qspec_gain"], qspec_length_us=row["qspec_length_us"],
+                       requires_qspec_each_pass=row.get("requires_qspec_each_pass", False),
+                       res_base_MHz=point.dip, readout_frequency_MHz=point.tone,
+                       readout_offset_MHz=point.offset, readout_gain=point.gain,
+                       readout_length_us=point.length, qfreq_MHz=point.carrier,
+                       sigma_us=point.sigma, pi_amp=point.pi, T1_us=point.t1,
+                       SSF=point.contrast_pct / 100, status=point.status,
+                       calibration_run=point.search, calibration_date="2026-12-04")
         missing = [key for key in _PUCQ4_REQUIRED_CALIBRATION_KEYS if key not in row]
         if missing:
             raise RuntimeError(
@@ -579,7 +579,7 @@ def get_pucq4_flux_calibration(yoko3_current_mA=0.0, yoko4_current_mA=0.0):
                 "%s at %s mA has inconsistent base/offset/readout frequencies"
                 % (device_key, current_mA)
             )
-        if not 0.625 <= row["pi_amp"] <= 0.675:
+        if not both_zero and not 0.625 <= row["pi_amp"] <= 0.675:
             raise RuntimeError(
                 "%s at %s mA has pi_amp outside the validated 0.625-0.675 window"
                 % (device_key, current_mA)
@@ -592,6 +592,15 @@ def get_pucq4_flux_calibration(yoko3_current_mA=0.0, yoko4_current_mA=0.0):
         })
         selected[qubit_index] = row
     return selected
+
+
+# Public single-line tables assume the other line is parked. For simultaneous
+# nonzero or mixed currents use the selector, which preserves the bias reference.
+PUCQ4_FLUX_PULSE_CALIBRATION = {
+    row["device_key"]: {**_PUCQ4_BIAS_REFERENCE[row["device_key"]], 0.0: row}
+    for row in get_pucq4_flux_calibration().values()
+}
+PUCQ4_FLUX_CALIBRATION = PUCQ4_FLUX_PULSE_CALIBRATION
 
 
 def resolve_pucq4_flux_config(yoko3_current_mA=0.0, yoko4_current_mA=0.0):
@@ -617,6 +626,13 @@ def resolve_pucq4_flux_config(yoko3_current_mA=0.0, yoko4_current_mA=0.0):
     for qubit_index, calibration in calibration_by_qubit.items():
         for config_key, calibration_key in field_map.items():
             resolved[config_key][qubit_index] = float(calibration[calibration_key])
+    if all(row["current_mA"] == 0 for row in calibration_by_qubit.values()):
+        for i, point in enumerate(ZERO_BIAS_POINTS[:4]):
+            for key, value in (("res_freq_ge", point.dip), ("res_freq_offset_ge", point.offset),
+                               ("res_gain_ge", point.gain), ("res_length_ge", point.length),
+                               ("qubit_freq_ge", point.carrier), ("sigma", point.sigma),
+                               ("pi_amp", point.pi)):
+                resolved[key][i] = value
     for config_key, values in resolved.items():
         if len(values) != 6 or any(value is None for value in values):
             raise RuntimeError("Invalid six-qubit PUCQ4 config for %s" % config_key)
@@ -717,7 +733,9 @@ class QICK_experiment:
             #'res_freq_ge': [7149,7171,7204,7228.9, 7264.22, 7287.54],#[7148.588, 7170.546, 7203.351, 7228.059, 7263.744 ,7286.719], #updated by Kester for run 7, Qick board, 6418.4 R5
             # Fixed rows M1-M4 plus the selected validated current rows for
             # Yoko3/Q4/M5 and Yoko4/Q6/M6.
-            'res_freq_ge': list(self.pucq4_flux_config["res_freq_ge"]),
+            'res_freq_ge': list(self.pucq4_flux_config[
+                "readout_frequency_ge" if self.yoko3_current_mA == self.yoko4_current_mA == 0
+                else "res_freq_ge"]),
             #'res_freq_ge': [6219.097, 6284.55, 6343.95, 6414.934, 6418.4, 6547.25],  # updated by Kester for run 7, QICK box
 
             # "res_freq_ge": [6191.419, 6216.1, 6292.361, 6405.77, 6432.759, 6468.481],  # MHz, run 4a

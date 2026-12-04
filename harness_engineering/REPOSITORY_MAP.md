@@ -51,7 +51,7 @@ Other pieces.
 | Yoko readback without changing anything | `source_readbacks` in `pucq4_12_m4_search.py`. Read it before use |
 | SSF optimisation as a child | `Combined_Optimization_Scriptsv2.py`, set with `PUCQ4_OPT_*` environment values |
 | Q2 Zeno long run | `longitudinal_qze_005_ge_ramsey.py`. It runs at module level |
-| Overnight Ramsey drift | `round_robin_ramsey_drift.py`, a copy of the round robin. All six rows at the 24 Nov working points, startup calibration, then Ramsey until 06.00 or until `documentation/STOP`. It refuses `PUCQ4_*` overrides. `--fast-hours` gives a short mode. It runs at module level. Results with `tools/analyze_overnight_ramsey.py` |
+| Overnight Ramsey drift | `round_robin_ramsey_drift.py` runs at module level and refuses `PUCQ4_*` overrides. Default overnight mode calibrates at startup. For frequency tracking, `--fast-hours` uses the selected December operating points from the first sweep and saves short Ramsey traces until its deadline or `documentation/STOP`. Results with `tools/analyze_overnight_ramsey.py`. |
 | Yokogawa driver | `malab_yokogawa_gs200.py`. Making the object opens a socket at once |
 | Config builders | `add_qubit_experiment` in `build_task.py`, `all_qubit_state` in `build_state.py` |
 
@@ -63,7 +63,14 @@ By reading the code (not by running it), these run flags look out of order. `ss_
 
 ## Where each calibration value lives
 
-Rows M1 to M4 come from `_PUCQ4_FIXED_CONFIG_ROWS` in `system_config.py`. Rows M5 and M6 come from the bias table `PUCQ4_FLUX_PULSE_CALIBRATION` in `system_config.py` (also named `PUCQ4_FLUX_CALIBRATION`), keyed `Yoko3_Q4_M5` and `Yoko4_Q6_M6`, then the current in mA. `resolve_pucq4_flux_config` joins the two.
+At simultaneous zero current, `pucq4_zero_bias.py` loads the six selected
+points from `docs/pucq4_zero_bias_readout.csv`. This supplies the round robin,
+standalone PUCQ4 configs, tracker and Zeno baseline. The dip seeds a scan.
+The physical tone is the fixed readout. The CSV includes the paired SSF and T1,
+the qubit preparation pulse and the source manifests.
+
+At other biases, `resolve_pucq4_flux_config` combines the fixed M1 to M4 rows
+with the current-indexed M5 and M6 rows in `system_config.py`.
 
 | Value | Key for M1 to M4 | Key for M5 and M6 |
 |---|---|---|
@@ -75,7 +82,7 @@ Rows M1 to M4 come from `_PUCQ4_FIXED_CONFIG_ROWS` in `system_config.py`. Rows M
 | Qspec drive gain and length | `qubit_gain_ge`, `qubit_length_ge` | `qspec_gain`, `qspec_length_us` |
 | Gaussian sigma | `sigma` | `sigma_us` |
 | Pi amplitude | `pi_amp` | `pi_amp` |
-| Readout gain cap at zero bias | `PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX`, one value per row. Only the round robin checks it, only at zero bias, and it does not look at the length | same tuple |
+| Readout gain cap at zero bias | `PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX`, one value per row, applies outside the approved exact fixed points | same tuple |
 
 Sweeps, reps, rounds and relaxation delays live in `expt_config.py`. The plain `expt_cfg` literals there are NOT what the round robin runs. The function `pucq4_round_robin_profile` in `expt_config.py` overrides them per row and bias.
 It sets `qubit_spec_ge`, `power_rabi_ge`, `Readout_Optimization`, `T1_ge`, `Ramsey_ge` and `SpinEcho_ge`. For `res_spec`, `tof`, `length_rabi_ge` and `Ramsey_ge_correction` the literal is what runs.
@@ -92,7 +99,8 @@ Order in which a value is decided at run time, last one wins.
 
 So always read what the run saved to learn what really ran. Sweeps, reps and delays are in `Exp Config`. Readout gain, length and tone, qubit frequency, sigma and pi amplitude are in `Syst Config`. Active overrides are in `acquisition_profile.json`.
 
-`pucq4_config.py` holds older copies of some zero bias values (`RES_FREQS_MEASURED`, `RES_READOUT_OFFSETS`, `RES_GAIN`, `QUBIT_FREQS_MEASURED_0MA`). They differ from `system_config.py` for M2. The round robin reads `system_config.py`. Only the standalone `pucq4_NN` scripts read `pucq4_config.py`.
+The standalone zero-bias arrays in `pucq4_config.py` read the same settings.
+The zero-bias round-robin profile sets reset to seven times the paired mean T1.
 
 ## Environment overrides of the round robin
 
@@ -136,6 +144,6 @@ The other `tools/build_*`, `tools/audit_*` and `tools/check_pucq4_*` files were 
 - A class. Search `^class ` in the one section file.
 - What a run flag does. Search `run_flags[` with the key in `round_robin_benchmark.py`. Both quote styles are used.
 - The folder block. Search `Data saving info` and `#Folders` in `round_robin_benchmark.py`.
-- A config value. Search the key name in `system_config.py`. Skip `_PUCQ4_FLUX_CALIBRATION_HISTORY` at the top, it is not used at run time. The live table starts at `PUCQ4_FLUX_PULSE_CALIBRATION = {`. Search `def pucq4_round_robin_profile` in `expt_config.py`.
+- A config value. Search the key name in `system_config.py`. Skip `_PUCQ4_FLUX_CALIBRATION_HISTORY` at the top, it is not used at run time. The bias reference starts at `_PUCQ4_BIAS_REFERENCE`. The selector builds the live table. Search `def pucq4_round_robin_profile` in `expt_config.py`.
 - The HDF5 writer is short. `section_008_save_data_to_h5.py` lines 10 to 140.
 - Load names differ from save labels. `load_from_h5` wants names such as `Res_ge`, `QSpec_ge`, `T1_ge`, `T2`, `T2E`, and takes the path of one `.h5` file.

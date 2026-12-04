@@ -5,6 +5,7 @@ system_config, build_state, or QICK. Acquisition and plotting are stubbed.
 """
 
 import ast
+import sys
 import copy
 import logging
 from pathlib import Path
@@ -14,6 +15,8 @@ import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pucq4_zero_bias import ZERO_BIAS_POINTS
 
 
 def load_definitions(filename, names, namespace):
@@ -36,7 +39,7 @@ def main():
             calls[-1] += (rounds,)
             return [[[1.0, 0.0]]]
 
-    namespace = dict(np=np, logging=logging, tot_num_of_qubits=6, tqdm=lambda values: values,
+    namespace = dict(ZERO_BIAS_POINTS=ZERO_BIAS_POINTS, np=np, logging=logging, tot_num_of_qubits=6, tqdm=lambda values: values,
                      SingleToneSpectroscopyProgram=FakeProgram,
                      all_qubit_state=lambda experiment, count: {
                          "Q" + str(i): {"res_freq_ge": np.array([8000.0])}
