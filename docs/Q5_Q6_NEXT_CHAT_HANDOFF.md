@@ -1,3 +1,59 @@
+# December 6 | M2 and M6 avoided crossing and readout calibration
+
+Find the overlap with the Zeno drive off. Tune Yoko 4 for M6 (index 5,
+physical Q6) and keep Yoko 3 parked. M2 (index 1) is the fixed partner
+candidate. Its physical number is unconfirmed. Use the current lab records
+and the run envelope. The proposed interval of -5.80 to -5.50 mA still
+needs Olivia's confirmation before applying nonzero current.
+
+1. **Measure the shifted resonators first.** Start from the most recent
+   spectra for each row at comparable bias. At each approved bias measure
+   both resonator dips before using their readout tones for qubit
+   spectroscopy. This can be interleaved with the crossing scan.
+   Use a gain and length qualified for that bias. Inspect the dip shape
+   and recenter the scan if the dip is ambiguous or at an edge. Save a
+   table of source readback, sweep direction, row, dip frequency, applied
+   tone, tone minus dip, gain, length and the raw spectrum path. The exact
+   high gain December fixed tones were qualified at zero bias only.
+2. **Check visibility before the full map.** At a previously resolved
+   pair inside the approved range (-5.80 or -5.74 mA), check for two
+   qubit transitions with a matched probe-off reference. Revisit the weak
+   upper branch near -5.6566 mA. If readout is limiting, tune locally and
+   repeat the pilot within the playbook. If the central branch remains
+   unresolved, report the sensitivity limit and leave the overlap open.
+3. **Locate the crossing from qubit spectroscopy.** Use
+   `pucq4_14_pair_avoided_crossing.py` for forward and reverse scans.
+   It remeasures each dip at each bias and applies the row's supplied
+   offset. Its gain, offset and pulse length stay fixed for each row
+   throughout a scan. Use settings qualified across that scan. Inspect
+   the raw probe-on and probe-off IQ on both rows and the fits in both
+   directions. Use the bracketed minimum splitting of the two qubit
+   branches to select the overlap current. The resonator dips only set
+   the readout frequencies. A shared line or an unresolved fit leaves
+   the operating current unconfirmed.
+4. **Fully optimize single shot readout at that one current.** Return to
+   the measured overlap, read back the source and remeasure both dips.
+   Identify the transition being prepared and calibrate its pi pulse at
+   this bias before comparing ground and excited histograms. Optimize M2
+   first because it is the readout used by the longitudinal script.
+   Calibrate M6 separately if its readout will also be used. For each
+   readout, sweep tone offset and gain around its measured dip and sweep
+   integration length. Follow the playbook for gain ceilings, reset and
+   repeats. Confirm the best point on fresh, independent ground and
+   excited shots. Save the IQ clouds, repeat histogram contrasts, bias,
+   dip, absolute tone, offset, gain, length and calibration paths.
+   Use the actual overlap current throughout. The generic optimizer's
+   config selector accepts only its preset current grid. At an off-grid
+   overlap reuse the existing single-shot routines under the exact-bias
+   controller; rounding the bias would calibrate a different point.
+
+Return the crossing evidence and the selected readout settings, or the
+specific unresolved measurement. Park both sources and verify readback.
+The later `longitudinal_qze_006_artificial_tls.py` takes the selected M2
+tone, gain and length as inputs. Its startup resonator scan and single-shot
+contrast check validate that operating point. The optimization above is a
+separate acquisition. Stop this handoff after calibration.
+
 ## September 16 - publication completed with explicit user authorization
 
 The user explicitly requested saving the PowerPoint with the previous reports.
