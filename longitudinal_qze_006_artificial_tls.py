@@ -25,9 +25,9 @@ def run_settings():
     parser.add_argument("--readout-mhz", type=float, required=True, help="Calibrated fixed-row tone at this bias")
     parser.add_argument("--readout-length-us", type=float, required=True)
     parser.add_argument("--readout-gain", type=float, required=True,
-                        help="Gain qualified for readout and the startup resonator scan at this length and bias")
+                        help="Calibrated readout gain. At nonzero bias the startup scan uses this gain too")
     parser.add_argument("--gain-ceiling", type=float, required=True,
-                        help="Measured resonator scan/readout ceiling at the selected bias and length")
+                        help="Readout ceiling at the selected bias and length. Exact zero-bias defaults use a separate scan ceiling")
     parser.add_argument("--cycles", type=int, required=True, help="Number of complete spectroscopy/Ramsey/echo/T1 cycles")
     args = parser.parse_args()
     if args.fixed_row is None:
@@ -46,7 +46,9 @@ def acquire(settings, folders, read_bias):
     from pucq4_config import create_data_dict
     from expt_config import (FRIDGE, expt_cfg, tot_num_of_qubits, apply_pucq4_flux_experiment_config,
                              apply_pucq4_round_robin_profile)
-    from system_config import QICK_experiment
+    from pucq4_zero_bias import ZERO_BIAS_POINTS
+    from system_config import (PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX, PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US,
+                               QICK_experiment)
     from section_002_res_spec_ge_mux import ResonanceSpectroscopy
     from section_004_qubit_spec_ge import QubitSpectroscopy
     from section_004_qubit_spec_ge_zeno import QubitSpectroscopyZeno
@@ -66,6 +68,14 @@ def acquire(settings, folders, read_bias):
     subStudyDataFolder = folders["subStudyDataFolder"]
     studyDocumentationFolder = folders["studyDocumentationFolder"]
     logger = folders["logger"]
+    scan_center, scan_gain, scan_length = settings.readout_mhz, settings.readout_gain, settings.readout_length_us
+    if settings.crossing_ma == 0:
+        point = ZERO_BIAS_POINTS[QubitIndex]
+        ceiling = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[QubitIndex]
+        if point.matches_readout(settings.readout_mhz, settings.readout_gain, settings.readout_length_us):
+            scan_center, scan_gain, scan_length = point.dip, ceiling, PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US[QubitIndex]
+        elif scan_gain > ceiling:
+            raise ValueError(f"M{settings.fixed_row} readout exceeds the zero-bias scan ceiling {ceiling} DAC")
     # The fixed row uses shared zero-bias *seeds*. The flux table is coarse.
     # Never round the source bias or use the tunable row's seed to drive a pulse.
     experiment = QICK_experiment(optimizationFolder, DAC_attenuator1=10, DAC_attenuator2=15,
@@ -73,8 +83,8 @@ def acquire(settings, folders, read_bias):
                                  ADC_attenuator=17, fridge=FRIDGE)
     apply_pucq4_flux_experiment_config(experiment.pucq4_flux_calibration)
     apply_pucq4_round_robin_profile(QubitIndex, experiment.pucq4_flux_calibration, settings.carrier_mhz)
-    experiment.readout_cfg.update(res_freq_ge=settings.readout_mhz, res_gain_ge=settings.readout_gain,
-                                  res_length_ge=settings.readout_length_us, res_length=settings.readout_length_us)
+    experiment.readout_cfg.update(res_freq_ge=scan_center, res_gain_ge=scan_gain,
+                                  res_length_ge=scan_length, res_length=scan_length)
     qubit = experiment.qubit_cfg
     qubit["qubit_freq_ge"] = settings.carrier_mhz
     qubit["qubit_gain_ge"] = qubit["qubit_gain_ge"][QubitIndex]
@@ -175,7 +185,9 @@ def acquire(settings, folders, read_bias):
     # Startup follows the longitudinal Ramsey script. The short Ramsey is diagnostic.
     result = ResonanceSpectroscopy(**common).run()
     save("Res", ["Found Freqs", "freq_pts", "freq_center", "Amps", "Syst Config"], result, optimizationFolder)
-    experiment.readout_cfg.update(res_freq_offset_ge=settings.readout_mhz - result[0][0],
+    experiment.readout_cfg.update(res_freq_ge=settings.readout_mhz, res_gain_ge=settings.readout_gain,
+                                  res_length_ge=settings.readout_length_us, res_length=settings.readout_length_us,
+                                  res_freq_offset_ge=settings.readout_mhz - result[0][0],
                                   res_freq_qze=settings.readout_mhz, res_phase_qze=experiment.readout_cfg["res_phase"])
     refresh("baseline")
     result = T2RMeasurement(**common, signal="None", fit_data=True, correction=True,
@@ -183,13 +195,16 @@ def acquire(settings, folders, read_bias):
     save("t2_ge_correction_1", ["T2", "Errors", "I", "Q", "Delay Times", "Fit", "Syst Config",
                                 "Correction Freq", "I_shots", "Q_shots"], result)
     rabi("baseline_repeat", "rabi_ge_corrected", subStudyDataFolder)
-    fid, angle, shots_g, shots_e, config = SingleShot(**common).run()
-    Ig, Qg = shots_g[0][0].T
-    Ie, Qe = shots_e[0][0].T
-    save("ss_ge", ["Fidelity", "Angle", "I_g", "Q_g", "I_e", "Q_e", "Syst Config"],
-         [fid, angle, Ig, Qg, Ie, Qe, config])
-    if not np.isfinite(fid) or fid <= 0.50:
-        raise RuntimeError(f"Saved startup SSF contrast {fid} must exceed 0.50 before the Zeno maps")
+    contrasts = []
+    for repeat in (1, 2):
+        fid, angle, shots_g, shots_e, config = SingleShot(**dict(common, round_num=repeat)).run()
+        Ig, Qg = shots_g[0][0].T
+        Ie, Qe = shots_e[0][0].T
+        save("ss_ge", ["Fidelity", "Angle", "I_g", "Q_g", "I_e", "Q_e", "Syst Config"],
+             [fid, angle, Ig, Qg, Ie, Qe, config], suffix=f"_repeat{repeat}")
+        contrasts.append(fid)
+    if not all(np.isfinite(value) and value > 0.50 for value in contrasts):
+        raise RuntimeError(f"Both startup SSF contrasts must exceed 0.50 before the Zeno maps: {contrasts}")
     coherence("T1_ge_base", T1Measurement, "T1")
     coherence("T2_ge_base", T2RMeasurement, "T2")
     coherence("T2E_ge_base", T2EMeasurement, "T2E")

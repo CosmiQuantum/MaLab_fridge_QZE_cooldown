@@ -61,13 +61,18 @@ def measure(settings, folders):
     from section_002_res_spec_ge_mux import ResonanceSpectroscopy
     from section_004_qubit_spec_ge import PulseProbeSpectroscopyProgram
     from section_008_save_data_to_h5 import Data_H5
-    from system_config import QICK_experiment
+    from system_config import PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX, QICK_experiment
 
-    experiment = QICK_experiment(folders["optimizationFolder"], DAC_attenuator1=10, DAC_attenuator2=15,
-                                 qubit_DAC_attenuator1=5, qubit_DAC_attenuator2=4, ADC_attenuator=17, fridge=FRIDGE)
     readouts = {settings.fixed_row: settings.fixed_readout, settings.tls_row: settings.tls_readout}
     dips = {row: ro[0] for row, ro in readouts.items()}
     currents = np.linspace(*settings.bias_ma, settings.bias_steps)
+    if np.any(np.isclose(currents, 0.0, atol=1e-12, rtol=0)):
+        for row, (_, _, gain, _) in readouts.items():
+            ceiling = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[row - 1]
+            if gain > ceiling:
+                raise ValueError(f"M{row} gain {gain} exceeds the zero-bias scan ceiling {ceiling} DAC")
+    experiment = QICK_experiment(folders["optimizationFolder"], DAC_attenuator1=10, DAC_attenuator2=15,
+                                 qubit_DAC_attenuator1=5, qubit_DAC_attenuator2=4, ADC_attenuator=17, fridge=FRIDGE)
     journal = Path(folders["studyDocumentationFolder"]) / "crossing_traces.jsonl"
     batch = 0
     records = []
