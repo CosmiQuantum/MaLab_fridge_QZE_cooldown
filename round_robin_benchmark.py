@@ -262,6 +262,31 @@ persisted_gain_limits = {}
 if YOKO3_CURRENT_MA == 0 and YOKO4_CURRENT_MA == 0:
     for _index in Qs_to_look_at:
         _limit = PUCQ4_ZERO_CURRENT_READOUT_GAIN_MAX[_index]
+        # The M1/M3/M5 comparison is closed. Its length bounds and the ordinary gain caps apply.
+        _compare_duration = {0: 33.49, 2: 58.86, 4: 12.25}
+        _compare_stages = {'ssf_compare_m%d_dec4' % (_index + 1): 'ss',
+                           't1_compare_m%d_dec4' % (_index + 1): 't1'}
+        if sub_study in _compare_stages:
+            if (datetime.date.today() != datetime.date(2026, 12, 4)
+                    or _index not in _compare_duration or len(Qs_to_look_at) != 1
+                    or [k for k, v in run_flags.items() if v] != [_compare_stages[sub_study]]
+                    or not phase_checkpoints or pre_optimize or readout_gain_ceiling is None
+                    or readout_gain_ceiling != res_gain[_index]
+                    or not 0 < float(os.environ['PUCQ4_READOUT_LENGTH_US']) <= _compare_duration[_index]):
+                raise ValueError('Request outside the 4 December readout comparison')
+        # The 4 Dec grant is closed. Replays also use the ordinary gain ceiling.
+        _dec4_lengths = {1: 3.58, 3: 4.54, 5: 3.11}
+        _dec4_studies = {'ssf_1t1_m%d_dec4' % (_index + 1): 'ss',
+                         'verify_1t1_m%d_dec4' % (_index + 1): 't1'}
+        if sub_study in _dec4_studies:
+            _enabled = [stage for stage, enabled in run_flags.items() if enabled]
+            if (datetime.date.today() != datetime.date(2026, 12, 4)
+                    or _index not in _dec4_lengths or len(Qs_to_look_at) != 1
+                    or _enabled != [_dec4_studies[sub_study]]
+                    or os.environ.get('PUCQ4_PHASE_CHECKPOINTS') != '1'
+                    or not 0 < float(os.environ['PUCQ4_READOUT_LENGTH_US']) <= _dec4_lengths[_index]
+                    or readout_gain_ceiling != res_gain[_index] or pre_optimize):
+                raise ValueError('Request outside the 4 December single-row SSF/T1 permission')
         tone = float(os.environ.get('PUCQ4_READOUT_FREQ_MHZ', os.environ.get(
             'PUCQ4_RES_FREQ_MHZ', selected_flux_config['res_freq_ge'][_index] + freq_offsets[_index])))
         fixed = ZERO_BIAS_POINTS[_index].matches_readout(

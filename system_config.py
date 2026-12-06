@@ -527,6 +527,33 @@ PUCQ4_ZERO_CURRENT_SCAN_LENGTH_US = (8, 7, 13, 8, 8, 8)
 
 # Preserve the duration check for replays of the 3 December decay-limited study.
 # Its one-time gain permission ended when characterization finished.
+def _check_dec3_readout_duration():
+    row = os.environ.get('PUCQ4_QS', '')
+    if row not in ('0', '1', '2', '3', '4', '5'):
+        return
+    index = int(row)
+    stages = {
+        't1_loss20_m%d_dec3' % (index + 1): ('t1',),
+        'ssf_loss20_m%d_dec3' % (index + 1): ('ss',),
+        'ro_loss20_m%d_dec3' % (index + 1): ('res_spec', 'q_spec', 'rabi', 't1', 't2r', 't2e'),
+    }
+    if (os.environ.get('PUCQ4_RUN_FLAGS') not in stages.get(os.environ.get('PUCQ4_SUB_STUDY'), ())
+            or os.environ.get('PUCQ4_PHASE_CHECKPOINTS') != '1'
+            or os.environ.get('PUCQ4_YOKO3_CURRENT_MA') != '0'
+            or os.environ.get('PUCQ4_YOKO4_CURRENT_MA') != '0'):
+        return
+    gain = float(os.environ['PUCQ4_READOUT_GAIN'])
+    if not 0 < gain <= 1 or gain != float(os.environ['PUCQ4_READOUT_GAIN_MAX']):
+        raise ValueError('Full-scale study requires an explicit bound equal to the requested gain')
+    # Conservative planning bounds from paired T1 fits (us); measured verification may shorten them.
+    cap_us = (7.16, 0.63, 12.36, 0.62, 2.69, 0.60)[index]
+    if not 0 < float(os.environ['PUCQ4_READOUT_LENGTH_US']) <= cap_us:
+        raise ValueError('Readout exceeds the study T1 decay budget')
+
+
+_check_dec3_readout_duration()
+
+
 def normalize_pucq4_flux_current(current_mA):
     """Return the exact supported current-grid value or fail before hardware use."""
     try:

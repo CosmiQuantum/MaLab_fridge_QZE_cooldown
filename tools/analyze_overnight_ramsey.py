@@ -8,6 +8,7 @@ import re
 import time
 
 import h5py
+import pytz
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
@@ -85,25 +86,40 @@ def process(path, pending, rows):
             queue.clear()
 
 
+def replace_live_export(source, destination):
+    try:
+        os.replace(source, destination)
+    except PermissionError as exc:
+        # A viewer can lock the destination on Windows. The next batch
+        # publishes the entire series, including this batch.
+        print(f"Update deferred for {destination.name}: {exc}", flush=True)
+
+
 def publish(folder, rows):
     with (folder/"ramsey_offsets.tmp").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    os.replace(folder/"ramsey_offsets.tmp", folder/"ramsey_offsets.csv")
+    replace_live_export(folder/"ramsey_offsets.tmp", folder/"ramsey_offsets.csv")
+    plot_offsets(folder, rows)
+
+
+def plot_offsets(folder, rows):
     fig, ax = plt.subplots(figsize=(11, 5), constrained_layout=True)
     for row in sorted({entry["row"] for entry in rows}):
         points = [entry for entry in rows if entry["row"] == row]
-        ax.errorbar([dt.datetime.fromtimestamp(entry["epoch"]) for entry in points],
+        ax.errorbar([dt.datetime.fromtimestamp(entry["epoch"], dt.timezone.utc) for entry in points],
                     [entry["offset_MHz"] for entry in points],
                     yerr=[entry["uncertainty_MHz"] if np.isfinite(entry["offset_MHz"]) else 0 for entry in points],
                     fmt=".-", label=row)
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
-    ax.set(xlabel="Local time", ylabel="Frequency offset from startup carrier (MHz)")
+    lab_time = pytz.timezone("America/New_York")
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(tz=lab_time, maxticks=8))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d, %Y\n%H:%M", tz=lab_time))
+    ax.set(xlabel="Measurement time (Eastern)", ylabel="Frequency offset from startup carrier (MHz)")
     ax.legend(ncol=6)
     fig.savefig(folder/"ramsey_offsets.tmp.png", dpi=150)
     plt.close(fig)
-    os.replace(folder/"ramsey_offsets.tmp.png", folder/"ramsey_offsets.png")
+    replace_live_export(folder/"ramsey_offsets.tmp.png", folder/"ramsey_offsets.png")
 
 
 if __name__ == "__main__":

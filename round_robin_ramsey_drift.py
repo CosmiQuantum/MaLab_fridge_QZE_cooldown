@@ -1,5 +1,7 @@
 import copy
 import argparse
+import csv
+from pathlib import Path
 import sys
 import os
 import atexit
@@ -80,7 +82,7 @@ def set_yoko_bias(yoko3_mA=0.0, yoko4_mA=0.0):
 ################################################ Run Configurations ####################################################
 st = time.time()
 parser = argparse.ArgumentParser()
-parser.add_argument('--fast-hours', type=float, help='Use four-fringe frequency sweeps for this many hours, including startup')
+parser.add_argument('--fast-hours', type=float, help='Track frequency at fixed selected operating points for this many hours')
 fast_hours = parser.parse_args().fast_hours
 if fast_hours is not None and not 0 < fast_hours <= 24:
     parser.error('--fast-hours must be in (0, 24]')
@@ -154,6 +156,13 @@ substudy_txt_notes += (
     % (Qs_to_look_at, YOKO3_CURRENT_MA, YOKO4_CURRENT_MA)
 )
 study ='find_resonators_sandbox'
+if fast_hours:
+    substudy_txt_notes = (
+        'Zero bias Ramsey frequency tracking on M1 through M6 (indices 0 through 5). '
+        'M1 to M4 physical unassigned, M5 physical Q4, M6 physical Q6. '
+        'December 4 fixed readouts. M2, M4 and M6 are measured-below-gate. '
+        'Four programmed fringes on M2 and M6, three on other rows. See each saved Syst Config for the carrier, '
+        'detuning and acquisition settings. Create documentation/STOP to finish after a batch.')
 if YOKO3_CURRENT_MA == 0.0 and YOKO4_CURRENT_MA == 0.0:
     sub_study = 'ramsey_fast' if fast_hours else 'ramsey_drift'
 else:
@@ -172,6 +181,8 @@ run_flags = {"tof": False, "res_spec": True, "q_spec": False, "ss": False, "rabi
 if any(name.startswith('PUCQ4_') for name in os.environ):
     raise ValueError('Start the all-row zero-current drift study without PUCQ4 overrides')
 run_flags = {name: name in ('res_spec', 'q_spec', 'rabi') for name in run_flags}
+if fast_hours:
+    run_flags = {name: name == 't2r' for name in run_flags}
 
 # Optional phase-by-phase persistence for a single canonical calibration pass.
 # Each dataset is still written once by Data_H5 with the usual schema/naming.
@@ -215,7 +226,7 @@ if phase_checkpoints and (n != 1 or save_r != 1 or len(Qs_to_look_at) != 1
         or any(enabled and name not in {'res_spec', 'q_spec', 'rabi', 'ss', 't1', 't2r', 't2e'}
                for name, enabled in run_flags.items())):
     raise ValueError('Phase checkpoints require one row, one pass, save_r1 and standard GE experiments')
-if (not run_flags['q_spec'] and not os.environ.get('PUCQ4_QFREQ_MHZ')
+if (not fast_hours and not run_flags['q_spec'] and not os.environ.get('PUCQ4_QFREQ_MHZ')
         and any(run_flags[name] for name in ('rabi', 'ss', 't1', 't2r', 't2e'))
         and any(q in Qs_to_look_at and row.get('requires_qspec_each_pass', False)
                 for q, row in selected_flux_calibration.items())):
@@ -364,6 +375,7 @@ rr_logger.propagate = False  #dont propagate logs from underlying qick package
 
 with open(os.path.join(studyDocumentationFolder, "acquisition_profile.json"), "w") as _profile_file:
     json.dump(dict(qubits=Qs_to_look_at, rounds=n, run_flags=run_flags,
+                   selected_operating_points=points, duration_hours=fast_hours,
                    ssf_duration_hours=ssf_duration_hours,
                    persisted_gain_limits=persisted_gain_limits,
                    res_power_characterization_max=res_power_characterization_max,
@@ -775,6 +787,9 @@ if ssf_duration_hours:
                    scheduled_end_epoch=ssf_started_epoch + ssf_duration_hours * 3600)
     publish_ssf_status(_status_path, _status)
 fixed_points = {}
+if fast_hours:
+    fixed_points = {i: (p['ro'], p['ro'] - p['res'], p['freq'], p['pi'])
+                    for i, p in enumerate(points)}
 overnight_end = datetime.datetime.combine(
     datetime.date.today(), datetime.time(6))
 if overnight_end <= datetime.datetime.now():
@@ -858,15 +873,18 @@ while datetime.datetime.now() < overnight_end:
         for key, value in [('steps', steps), ('rounds', 1),
                            ('reps', (4800, 9600, 4800, 7200, 9600, 16000)[QubitIndex])]:
             set_qubit_expt_value('Ramsey_ge', key, QubitIndex, value)
-        if fast_hours and j > 1:
-            span_us = (16., 6., 16., 10., 6., 3.2)[QubitIndex]
-            reps = (800, 3200, 1200, 2400, 3200, 10000)[QubitIndex]
-            settings = dict(start=0., stop=span_us, steps=65 if QubitIndex == 5 else 49,
-                            reps=reps, ramsey_freq=4. / span_us)
+        if fast_hours:
+            span_us = (12., 6., 12., 7.5, 4.5, 3.2)[QubitIndex]
+            reps = (400, 3200, 600, 1200, 1600, 10000)[QubitIndex]
+            delay_points = (33, 49, 33, 33, 33, 65)[QubitIndex]
+            fringes = 4 if QubitIndex in (1, 5) else 3
+            settings = dict(start=0., stop=span_us, steps=delay_points, reps=reps,
+                            ramsey_freq=fringes / span_us, relax_delay=point['relax_us'])
             for key, value in settings.items():
                 set_qubit_expt_value('Ramsey_ge', key, QubitIndex, value)
             row_profile['Ramsey_ge']['fit_frequency_guess_MHz'] = settings['ramsey_freq']
-            set_qubit_expt_value('Readout_Optimization', 'steps', QubitIndex, 5000)
+            set_qubit_expt_value('Readout_Optimization', 'steps', QubitIndex, 2000)
+            set_qubit_expt_value('Readout_Optimization', 'relax_delay', QubitIndex, point['relax_us'])
         set_qubit_expt_value('qubit_spec_ge', 'reps', QubitIndex, 32000 if QubitIndex == 5 else 6000)
         qfreq_override = os.environ.get('PUCQ4_QFREQ_MHZ')
         if qfreq_override is not None:
@@ -1655,7 +1673,7 @@ while datetime.datetime.now() < overnight_end:
 
         # Apply coherence's calibration settings after Rabi/SSF, which can
         # independently override the shared Readout_Optimization settings.
-        if j > 1:
+        if fast_hours or j > 1:
             tone, offset, carrier, pi_gain = fixed_points[QubitIndex]
             experiment.readout_cfg.update(res_freq_ge=tone, res_freq_offset_ge=offset)
             experiment.qubit_cfg.update(qubit_freq_ge=carrier, pi_amp=pi_gain)
@@ -1750,10 +1768,11 @@ while datetime.datetime.now() < overnight_end:
                 # Use the existing fitter's public frequency-guess input for
                 # the measured slow fringe. Frequency and T2 remain free.
                 t2r_fit_guess = row_profile["Ramsey_ge"].get("fit_frequency_guess_MHz")
-                t2r_configured_fit = fit_data and t2r_fit_guess is not None
+                fit_decay = fit_data and not fast_hours
+                t2r_configured_fit = fit_decay and t2r_fit_guess is not None
                 t2r = T2RMeasurement(QubitIndex, tot_num_of_qubits, studyDocumentationFolder, j, signal,
                                      save_figs and not t2r_configured_fit,
-                                     experiment = experiment, live_plot = live_plot, fit_data = fit_data,
+                                     experiment = experiment, live_plot = live_plot, fit_data = fit_decay,
                                      increase_qubit_reps = increase_qubit_reps,
                                      qubit_to_increase_reps_for = qubit_to_increase_reps_for,
                                      multiply_qubit_reps_by = multiply_qubit_reps_by,
@@ -1842,15 +1861,16 @@ while datetime.datetime.now() < overnight_end:
                         'fitted_frequency_MHz': t2r_fitted_frequency,
                         'unseeded_T2R_us': unseeded_tau, 'T2R_us': t2r_est,
                     }), flush=True)
-                else:
+                elif not fast_hours:
                     _, _, _, _, t2r_fitted_frequency = t2r.t2_fit(
                         t2r_delay_times, t2r_I, t2r_Q,
                         signal_data=t2r_population, return_freq=True)
                 sys_config_t2r = dict(
                     sys_config_t2r,
-                    fitted_fringe_frequency_MHz=float(t2r_fitted_frequency),
                     programmed_detuning_MHz=float(t2r.config['ramsey_freq']),
                     startup_carrier_MHz=fixed_points[QubitIndex][2])
+                if not fast_hours:
+                    sys_config_t2r['fitted_fringe_frequency_MHz'] = float(t2r_fitted_frequency)
                 checkpoint_result('t2_ge', t2r_keys, sys_config_t2r, {
                     'T2': t2r_est, 'Errors': t2r_err, 'I': t2r_I, 'Q': t2r_Q,
                     'Population': t2r_population, 'Delay Times': t2r_delay_times,
