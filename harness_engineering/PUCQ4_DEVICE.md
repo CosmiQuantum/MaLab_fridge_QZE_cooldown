@@ -19,6 +19,26 @@ Always name a qubit with all three of row, index and physical number.
 - When the user says Q4 or Q6 and it is not clear whether they mean the plot label or the physical qubit, ask once before any run.
 - Do not assign a physical number to M1 to M4. The design record found on 15 Sept gives design intent only. A Q5 experiment still needs a confirmed identity and a wired Q5 drive, so ask the user first.
 
+## Artificial TLS pair selection
+
+Slide 1 of Shishir Sudhaman's "PUCQ4 Initial Characterization" places Q3 beside
+Q4 and Q5 beside Q6. The table marks M1 to M4 with question marks.
+Matching its design resonator frequencies to Device04V2.py gives these targets.
+See docs/q5-q6-profile-debug-plan.md, "New design provenance".
+
+| Fixed target | Tunable partner | Current evidence |
+|---|---|---|
+| M1, index 0, intended Q3 | M5, index 4, Q4, Yoko 3 | M1 was 5507 MHz on slide 1 and 5515.366 MHz on Dec 4. The lowest M5 table point is 6038.020 MHz at -10 mA. No measured bracket within the characterized range. |
+| M2, index 1, intended Q5 | M6, index 5, Q6, Yoko 4 | M2 was 5411 MHz on slide 1 and 5438.478 MHz on Dec 4. See the M6 crossing candidates below. |
+
+Slide 2 gives coarse tuning curves. Neither pair has a confirmed crossing
+current there. December carriers are zero-bias seeds from
+docs/pucq4_zero_bias_readout.csv. Use pucq4_14_pair_avoided_crossing.py to
+check a current interval with the probe off and on, on both readouts.
+Inspect both branches and both sweep directions before using a fitted bias in
+longitudinal_qze_006_artificial_tls.py. A shared line on two readouts is
+insufficient. Do not extrapolate the M5 curve past the device limit.
+
 ## Flux bias
 
 - Only physical Q4 (M5) and physical Q6 (M6) are flux tunable. Treat the other rows as fixed frequency.

@@ -23,11 +23,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from malab_yokogawa_gs200 import (YOKOS, LIMIT_A, RAMP_A_S, TOLERANCE_A,
+                                  instrument_state, require_parked, park)
+
 ROOT = Path("M:/_Data/20250822 - Olivia/pucq4_run_started_Oct_7/PUCQ4/pucq4_first_light")
-YOKOS = ("192.168.1.73", "192.168.1.77")
-LIMIT_A = 0.010
-RAMP_A_S = 0.0005
-TOLERANCE_A = 1e-7
 
 
 def write_json(path, value):
@@ -70,30 +69,6 @@ def validate_plan(plan):
     if len(str(longest)) >= 260:
         raise ValueError("Windows artifact path exceeds 259 characters")
     return str(longest)
-
-
-def instrument_state(source):
-    return dict(address=source.address, identity=source.get_id(),
-                mode=source.get_mode(), range_A=source.get_range(),
-                current_A=source.get_current(), output=source.get_output(),
-                voltage_limit_V=source.get_voltage_limit(),
-                current_readback_kind=":SOURCE:LEVEL? setting, not an independent ammeter")
-
-
-def require_parked(state):
-    if (state["mode"] != "CURR" or abs(state["current_A"]) > TOLERANCE_A
-            or state["output"] or abs(state["range_A"] - LIMIT_A) > 1e-9):
-        raise RuntimeError("Expected current mode, 10 mA range, zero current and output off: %s" % state)
-
-
-def park(source):
-    if source.get_mode() != "CURR" or abs(source.get_range() - LIMIT_A) > 1e-9:
-        raise RuntimeError("Unexpected source mode/range; refusing blind cleanup")
-    source.ramp_current(0.0, sweeprate=RAMP_A_S)
-    source.set_output(False)
-    state = instrument_state(source)
-    require_parked(state)
-    return state
 
 
 class Acquisition:
